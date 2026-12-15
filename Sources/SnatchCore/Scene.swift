@@ -262,6 +262,13 @@ public struct Scene: Codable, Sendable {
         for i in outputs.indices { outputs[i].audio.removeAll { $0 == key } }
     }
 
+    /// This scene without those outputs (and without their audio in the movies).
+    public func removing(_ keys: Set<String>) -> Scene {
+        var s = self
+        for k in keys { s.remove(k) }
+        return s
+    }
+
     public mutating func rename(_ key: String, to wanted: String) {
         let clean = wanted.replacingOccurrences(of: "/", with: "-").trimmingCharacters(in: .whitespaces)
         guard !clean.isEmpty else { return }
