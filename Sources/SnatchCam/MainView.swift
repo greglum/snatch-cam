@@ -58,6 +58,12 @@ struct MainView: View {
 
 struct Header: View {
     @Bindable var model: AppModel
+
+    var monitoringLabel: String {
+        if model.recording { return model.monitoringOn ? "Hide previews (the take goes on) ⌘\\" : "Show previews ⌘\\" }
+        return model.monitoringOn ? "Turn monitoring off: closes the cameras, mics and screens until you record ⌘\\" : "Turn monitoring on ⌘\\"
+    }
+
     var body: some View {
         HStack(spacing: 6) {
             ProjectTabs(model: model)
@@ -82,8 +88,8 @@ struct Header: View {
             if model.permissionsMissing {
                 IconButton(symbol: "lock.shield", label: "Permissions needed", tint: Theme.amber) { model.showPermissions = true }
             }
-            IconButton(symbol: model.previewsOn ? "eye" : "eye.slash", label: model.previewsOn ? "Hide previews ⌘\\" : "Show previews ⌘\\",
-                       tint: model.previewsOn ? Theme.muted : Theme.amber) { model.previewsOn.toggle() }
+            IconButton(symbol: model.monitoringOn ? "eye" : "eye.slash", label: monitoringLabel,
+                       tint: model.monitoringOn ? Theme.muted : Theme.amber) { model.monitoringOn.toggle() }
             IconButton(symbol: "film.stack", label: "Takes ⌘T", tint: model.showTakes ? Theme.text : Theme.muted, badge: "\(model.takes.count)") { model.showTakes.toggle() }
             IconButton(symbol: "folder.badge.gearshape", label: "Open project folder") {
                 if let f = model.project?.folder { NSWorkspace.shared.open(URL(fileURLWithPath: f)) }
@@ -227,7 +233,8 @@ struct SourceRow: View {
         .padding(.leading, 10).padding(.trailing, 12)
         .background(RoundedRectangle(cornerRadius: 6).fill(hover ? Theme.rowHover : .clear))
         .padding(.horizontal, 6)
-        .onHover { hover = $0 }
+        .onHover { hover = $0; model.hoverDisplay(source, $0) }
+        .onDisappear { model.hoverDisplay(source, false) }
     }
 
     var more: some View {
@@ -394,13 +401,19 @@ struct PreviewTile: View {
 
     var key: String { output.key }
     var isCamera: Bool { output.kind == .camera }
-    var visible: Bool { model.previewsOn && !model.previewOff.contains(key) }
+    var off: Bool { model.previewOff.contains(key) }
+    var visible: Bool { model.monitoringOn && !off }
+    var offText: String { model.recording ? "Preview off" : model.monitoringOn ? "Off until you record" : "Monitoring off" }
 
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 10).fill(Theme.tile)
             if visible { TilePicture(model: model, key: key, isCamera: isCamera) } else {
-                Image(systemName: "eye.slash").font(.system(size: 26, weight: .light)).foregroundStyle(Theme.faint).accessibilityLabel("Preview off")
+                VStack(spacing: 8) {
+                    Image(systemName: "eye.slash").font(.system(size: 26, weight: .light))
+                    Text(offText).font(Theme.ui(11))
+                }
+                .foregroundStyle(Theme.faint).accessibilityElement(children: .combine)
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: 10))
@@ -426,8 +439,9 @@ struct PreviewTile: View {
                     .tooltip("Overlay: \(model.grid.title)")
                     .accessibilityLabel("Preview overlay").accessibilityValue(model.grid.title)
                 }
-                IconButton(symbol: model.previewOff.contains(key) ? "eye.slash" : "eye", label: "Preview", tint: Theme.chipText) {
-                    if model.previewOff.contains(key) { model.previewOff.remove(key) } else { model.previewOff.insert(key) }
+                IconButton(symbol: off ? "eye.slash" : "eye", label: off ? "Turn this preview on" : model.recording ? "Hide this preview" : "Turn this preview off: closes the \(isCamera ? "camera" : "screen capture") until you record",
+                           tint: Theme.chipText) {
+                    if off { model.previewOff.remove(key) } else { model.previewOff.insert(key) }
                 }
             }
             .padding(2)
@@ -648,6 +662,8 @@ struct Footer: View {
                  color: dropped == 0 ? Theme.green : Theme.red)
         } else if model.permissionsMissing {
             stat("lock.shield", "Not allowed", tip: "\(model.missingPermissions.map(\.title).joined(separator: ", ")) not allowed: open Permissions (shield icon or File › Permissions…)", color: Theme.amber)
+        } else if !model.monitoringOn, !model.scene.isEmpty {
+            stat("eye.slash", "Monitoring off", tip: "Cameras, mics and screens are closed. Record opens them (a take starts a few seconds later than with monitoring on) and closes them again afterwards.")
         } else if let err = model.monitorError {
             stat("exclamationmark.triangle", "Not monitoring", tip: "Previews and meters are off; Record will try to open the devices itself.\n\(err)", color: Theme.amber)
         } else if model.scene.isEmpty {

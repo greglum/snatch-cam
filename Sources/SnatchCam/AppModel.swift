@@ -31,7 +31,7 @@ final class AppModel {
 
     var recording = false
     /// Frame zero has passed: the files are really recording. Red UI only shows when this is true.
-    var live = false
+    var live = false { didSet { if live != oldValue { RecordingIcon.show(recording: live) } } }
     /// Seconds left before frame zero (a countdown, or the short lead); nil when not counting down.
     var countdown: Double?
     /// Seconds of countdown before each take (Settings › Recording); 0 = off.
@@ -87,8 +87,32 @@ final class AppModel {
         Telemetry.capture(error, context)
     }
 
-    var previewsOn = true
-    var previewOff: Set<String> = []
+    /// Previews and meters (the eye in the header, ⌘\). Off, with nothing recording, every device is closed: the
+    /// camera light and macOS's camera, microphone and screen indicators go out, so the app can stay open all day.
+    /// Record still works; it opens the devices itself, and they close again after the take. Kept between launches.
+    var monitoringOn = UserDefaults.standard.object(forKey: "monitoring") == nil || UserDefaults.standard.bool(forKey: "monitoring") {
+        didSet {
+            guard monitoringOn != oldValue else { return }
+            UserDefaults.standard.set(monitoringOn, forKey: "monitoring")
+            monitoringChanged()
+        }
+    }
+    /// Outputs whose own eye is off, by key: hidden, and closed like the above while nothing is recording.
+    var previewOff: Set<String> = [] { didSet { if previewOff != oldValue { monitoringChanged() } } }
+
+    private func monitoringChanged() {
+        clearFrames()   // never an old picture when it comes back on
+        Task { await restartMonitoring() }
+    }
+
+    /// Outlines a display while its sidebar row is under the pointer.
+    @ObservationIgnored private let outline = DisplayOutline()
+
+    func hoverDisplay(_ s: SourceInfo, _ inside: Bool) {
+        guard s.kind == .display, let id = CGDirectDisplayID(s.id) else { return }
+        // Not during a take (or its start): it would be in the recording.
+        if inside, !controller.isRecording, !busy { outline.show(id) } else { outline.hide(id) }
+    }
     var grid: GridMode = .thirds
     var frames: [String: CGImage] = [:]
     /// Meter levels with peak decay (dBFS), by output name.
@@ -294,20 +318,35 @@ final class AppModel {
     }
     private var sleptAt: Date?
 
+    /// Brings the open devices in line with the scene and the monitoring switches. One at a time, in the order asked,
+    /// each reading the state as it is when its turn comes: turned off and on quickly, the last one wins.
     func restartMonitoring(force: Bool = false) async {
+        let previous = monitorTask
+        let t = Task { await previous?.value; await applyMonitoring(force: force) }
+        monitorTask = t
+        await t.value
+    }
+    @ObservationIgnored private var monitorTask: Task<Void, Never>?
+
+    private func applyMonitoring(force: Bool) async {
         guard !recording else { return }
         setCatalog(SourceCatalog.all())
         // Opening a capture without its permission makes macOS show its prompt again on every retry. Only the
         // permissions screen asks.
         let blocked = missingPermissions
         if permissionsMissing != !blocked.isEmpty { permissionsMissing = !blocked.isEmpty }
+        guard monitoringOn else {
+            await controller.stopMonitoring()
+            setMonitorError(nil, retry: false)
+            return
+        }
         if !blocked.isEmpty {
             await controller.stopMonitoring()
             // Not retried on a timer: the once-a-second permission check restarts monitoring when it is granted.
             setMonitorError("\(blocked.map(\.title).joined(separator: ", ")) not allowed — open Permissions (shield icon or File › Permissions…)", retry: false)
             return
         }
-        do { try await controller.startMonitoring(force: force); setMonitorError(nil, retry: false) } catch is CancellationError {} catch {
+        do { try await controller.startMonitoring(excluding: previewOff, force: force); setMonitorError(nil, retry: false) } catch is CancellationError {} catch {
             // Reported once per failure, not once per retry.
             if monitorError != "\(error)" { Telemetry.capture(error, "monitor") }
             setMonitorError("\(error)", retry: true)
@@ -571,6 +610,7 @@ final class AppModel {
             }
         }
         busy = true
+        outline.hide()
         Task {
             defer { busy = false }
             if recording {
@@ -636,6 +676,8 @@ final class AppModel {
     private func onTick() {
         tick += 1
         syncWithController()
+        // A take started some other way (the hot key, an agent) while the pointer rests on a display's row.
+        if outline.displayID != nil, controller.isRecording { outline.hide() }
         if let start = recordStart {
             let t = Date().timeIntervalSince(start)
             // Whole seconds: the timer text is all that shows it, so the footer and the menu bar redraw once a second.
@@ -665,8 +707,8 @@ final class AppModel {
             if countdown != nil { countdown = nil }
         }
         let session = controller.liveSession
-        // Not when nothing can show them: previews off, or every window closed, minimised or covered.
-        if previewsOn, let session, windowShowing { convertPreviews(session) }
+        // Not when nothing can show them: monitoring off, or every window closed, minimised or covered.
+        if monitoringOn, let session, windowShowing { convertPreviews(session) }
         // New captures (scene change, restart, none): what the old ones heard says nothing about these.
         if heardSession !== session { heardSession = session; heard = [] }
         // Meters: fast, with a ~20 dB/s fall so peaks stay readable.

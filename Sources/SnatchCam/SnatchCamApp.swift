@@ -32,7 +32,7 @@ struct SnatchCamApp: App {
                 Button("Stop as Bad") { delegate.model?.stopAsBad() }.keyboardShortcut("b", modifiers: [.command, .option])
                 Button("Add Marker") { delegate.model?.addMarker() }.keyboardShortcut("m", modifiers: [.command, .option])
                 Divider()
-                Button("Toggle Previews") { delegate.model?.previewsOn.toggle() }.keyboardShortcut("\\")
+                Button(delegate.model?.monitoringOn == false ? "Turn Monitoring On" : "Turn Monitoring Off") { delegate.model?.monitoringOn.toggle() }.keyboardShortcut("\\")
             }
         }
 
@@ -230,7 +230,8 @@ enum Snapshot {
     }
 }
 
-/// Menu bar item: a record dot when idle, the elapsed time while recording.
+/// Menu bar item: a plain camera when idle (crossed out with monitoring off), a red dot and the elapsed time while
+/// recording. Nothing that looks like a record light unless it is recording.
 struct MenuBarLabel: View {
     var model: AppModel?
 
@@ -252,9 +253,10 @@ struct MenuBarLabel: View {
     var body: some View {
         if let model, model.live {
             // Menu bar images are drawn as one-colour templates; a non-template image keeps the dot red.
-            Image(nsImage: Self.recordingImage(model.elapsedText))
+            Image(nsImage: Self.recordingImage(model.elapsedText)).accessibilityLabel("Snatch Cam, recording, \(model.elapsedText)")
         } else {
-            Image(systemName: "record.circle")
+            let on = model?.monitoringOn ?? true
+            Image(systemName: on ? "video" : "video.slash").accessibilityLabel(on ? "Snatch Cam, not recording" : "Snatch Cam, not recording, monitoring off")
         }
     }
 }
@@ -273,6 +275,7 @@ struct MenuBarMenu: View {
                 .disabled(model.project == nil || model.scene.isEmpty)
         }
         Divider()
+        Toggle("Monitoring", isOn: $model.monitoringOn)
         Menu(model.project?.name ?? "Project") {
             ForEach(model.projects, id: \.id) { p in
                 Button(p.name) { model.switchProject(p) }.disabled(model.recording)
