@@ -41,6 +41,19 @@ struct SettingsView: View {
                         .padding(.top, 4)
                     }
                     Theme.line.frame(height: 1)
+                    section("Screen activity", icon: "cursorarrow.rays") {
+                        Toggle(isOn: Binding(get: { model.activityMode != .off }, set: { model.activityMode = $0 ? .on : .off })) {
+                            Text("Save windows, clicks and pointer with each take").font(Theme.ui(12))
+                        }
+                        .toggleStyle(.switch).controlSize(.small)
+                        Toggle(isOn: Binding(get: { model.activityMode == .on }, set: { model.activityMode = $0 ? .on : .noTitles })) {
+                            Text("Include window titles").font(Theme.ui(12))
+                        }
+                        .toggleStyle(.switch).controlSize(.small).disabled(model.activityMode == .off)
+                        Text("Tells an editor, or an agent editing for you, where to crop and zoom. Only for what is on the recorded screens, only in the take's folder, and never what you type.")
+                            .font(Theme.ui(11)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+                    }
+                    Theme.line.frame(height: 1)
                     section("Agents", icon: "powerplug") {
                         Toggle(isOn: Binding(get: { model.mcpEnabled }, set: { model.mcpEnabled = $0 })) {
                             Text("Let agents control Snatch Cam (MCP server)").font(Theme.ui(12))

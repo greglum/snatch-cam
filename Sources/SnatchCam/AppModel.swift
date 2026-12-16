@@ -229,6 +229,12 @@ final class AppModel {
     /// MCP for agents, served by the app so agents and the window share one engine.
     private var mcpHTTP: MCPHTTPServer?
     var mcpPort: UInt16? { mcpHTTP?.port }
+    /// Settings › Screen activity. Kept in the library, so `snatch record` follows it too.
+    var activityMode: ActivityMode {
+        get { access(keyPath: \.activityMode); return library.activityMode }
+        set { withMutation(keyPath: \.activityMode) { do { try library.setActivityMode(newValue) } catch { fail(error, "settings") } } }
+    }
+
     /// Settings › Agents. Off: no listener and no endpoint file, so nothing else on this Mac can drive the recorder
     /// (or fetch preview frames) with the app's camera, microphone and screen permissions.
     var mcpEnabled: Bool = UserDefaults.standard.object(forKey: "mcpServer") as? Bool ?? true {

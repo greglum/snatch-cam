@@ -4,6 +4,8 @@ import Foundation
 /// check and triage takes. Transport here is stdio (newline-delimited JSON-RPC 2.0); the tool table is
 /// transport-independent, and the app serves the same tools over HTTP (MCPHTTPServer).
 struct MCPImage { var data: Data }
+/// Plain lines, not JSON: fewer tokens.
+struct MCPText { var text: String }
 
 public final class MCPServer: @unchecked Sendable {
     let controller: SnatchController
@@ -162,6 +164,7 @@ public final class MCPServer: @unchecked Sendable {
             if let img = result as? MCPImage {
                 return ["content": [["type": "image", "data": img.data.base64EncodedString(), "mimeType": "image/jpeg"]], "isError": false]
             }
+            if let t = result as? MCPText { return ["content": [["type": "text", "text": t.text]], "isError": false] }
             let json = try Self.jsonString(result)
             var r: [String: Any] = ["content": [["type": "text", "text": json]], "isError": false]
             if let obj = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] { r["structuredContent"] = obj }
@@ -475,6 +478,25 @@ public final class MCPServer: @unchecked Sendable {
             struct Out: Encodable { var transcript: Transcript; var title: String?; var segments: TakeSegments? }
             let md = try? String(contentsOf: folder.appendingPathComponent("summary.md"), encoding: .utf8)
             return Out(transcript: tr, title: md.flatMap(SummaryText.title), segments: TakeSegments.load(folder))
+        },
+
+        Tool(name: "get_activity",
+             description: "What was on the screen during a part of a take, as short lines: the focused window and its position, other visible windows, clicks, drags and scrolling. Positions are pixels of the movie, so they can be used as a crop or zoom as they are. Ask for a minute or two at a time. Never includes what was typed.",
+             properties: ["project": Self.projectProp, "take": Self.takeProp,
+                          "from": ["type": "number", "description": "Seconds from the take's start. Default 0."],
+                          "to": ["type": "number", "description": "Default: the end."],
+                          "movie": ["type": "string", "description": "Whose pixels: an output name such as SCREEN. Default: the first screen."],
+                          "transcript": ["type": "boolean", "description": "Put what was said between the lines. Default false."]],
+             required: ["take"]) { [unowned self] a in
+            let folder = URL(fileURLWithPath: try take(a).folder)
+            guard let activity = TakeActivity.load(folder) else { throw SnatchError.notFound("no screen activity: the take has no screen, is from an older version, or it was switched off") }
+            func number(_ k: String) throws -> Double? {
+                guard let v = a[k], !(v is NSNull) else { return nil }
+                guard let n = (v as? NSNumber)?.doubleValue, n.isFinite, n >= 0 else { throw SnatchError.capture("\(k) must be a number of seconds") }
+                return n
+            }
+            let words = a["transcript"] as? Bool == true ? (try? Transcript.load(folder))?.words ?? [] : []
+            return MCPText(text: try activity.report(from: try number("from") ?? 0, to: try number("to"), movie: a["movie"] as? String, words: words))
         },
 
         Tool(name: "segment_take",

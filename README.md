@@ -10,12 +10,13 @@ A multi-source video recorder for macOS, for people who make videos and can't af
 - Choose which audio is embedded in which movie. Every mic also gets its own WAV.
 - Files are playable at every moment, even after a crash or power cut (fragmented MOV). Audio drift is corrected onto the host clock.
 - Projects and takes with ratings and markers; transcripts and summaries (ten providers, see below, or Apple on-device); search by what was said.
+- Saves what was on the screen with each take: focused window, clicks, scrolling and pointer, for an editor or an agent to crop and zoom by.
 - Scriptable: the `snatch` CLI and an MCP server cover recording, takes, scenes, transcription and search. A few things are in one place only: markers are in the app and MCP (`add_marker`), camera-card import in the app and CLI (`snatch import`), and the projects folder in the app.
 - Built for editing in DaVinci Resolve.
 
 **[Download it](https://snatch.camera/)**: it updates itself after that.
 
-Requires macOS 26 or later, on Apple silicon or Intel. Status: early, works on the author's machine.
+Requires macOS 26 or later, on Apple silicon or Intel. Releases are signed and notarized by Apple; [what changed](CHANGELOG.md) in each.
 
 The repo has the engine (`SnatchCore`), the `snatch` CLI and MCP server, and the SwiftUI app (`SnatchCam`).
 
@@ -91,8 +92,23 @@ Every take is a folder: `takes/007 2026-12-08 14.22.10/` holding one file per ar
 - **`MIC.wav`**, **`MIC 2.wav`**…, **`SYSTEM.wav`**: 24-bit Broadcast WAV, always written.
 - **`take.json`**: sources, device fingerprints, health report, rating.
 - **`transcript.json/.srt/.txt`** and **`summary.md`**.
+- **`activity.jsonl`** and **`pointer.csv`**: what was on the recorded screens (below).
 
 All files start at the same instant and carry the same start timecode, so Resolve can sync them by timecode.
+
+### What was on the screen, for editors and agents
+
+With each take of a screen, Snatch Cam saves which window was focused and where, what else was visible, clicks, drags, when something scrolled, and the pointer. An editor, or an agent editing for you, can crop and zoom from that instead of studying frames. Positions are pixels of the movie itself.
+
+```sh
+snatch activity 7 --from 0:40 --to 1:10 --transcript     # short lines for that part, with what was said
+snatch skill install                                     # teaches agents to use it (~/.claude/skills)
+snatch config activity on|no-titles|off                  # or Settings › Screen activity; --no-activity for one take
+```
+
+- `activity.jsonl` has one event per line, `pointer.csv` up to 60 positions a second. Agents should ask for a part (`snatch activity`, or `get_activity` over MCP), not read the files.
+- It stays in the take's folder. Windows that no movie shows are left out, and what you type is never recorded.
+- Not recorded: what is inside a window, notifications and menus, and which way a scroll went.
 
 ### Several of a kind, and which audio goes in which movie
 
@@ -225,7 +241,7 @@ Tools:
 - **Sources and projects:** `list_sources`, `list_projects`, `create_project`, `switch_project`, `get_scene`, `update_scene`.
 - **Recording:** `start_recording` (with `max_seconds` as a safety stop), `stop_recording`, `get_status`, `add_marker`, `get_preview_frame` (a JPEG of the screen or camera).
 - **Takes:** `list_takes`, `get_take`, `rate_take`, `trash_take`.
-- **Transcripts:** `transcribe_take`, `transcribe_takes`, `get_transcript` (with title and segments), `segment_take`, `search_transcripts`, `get_transcription_settings`, `update_transcription_settings`.
+- **Transcripts:** `transcribe_take`, `transcribe_takes`, `get_transcript` (with title and segments), `segment_take`, `get_activity` (windows, clicks and scrolling, for crops and zooms), `search_transcripts`, `get_transcription_settings`, `update_transcription_settings`.
 - **Maintenance:** `rescan_project`, `recover_takes`.
 
 Interrupted takes are recovered automatically when the server starts.
