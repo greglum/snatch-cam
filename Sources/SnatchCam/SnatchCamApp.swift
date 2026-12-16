@@ -232,7 +232,7 @@ enum Snapshot {
         if recordSeconds != nil {
             model.toggleRecording()
             while model.recording || model.busy { try? await Task.sleep(for: .milliseconds(50)) }
-            print("stopped: \(model.message ?? "")")
+            print("stopped: \(model.message ?? ""); takes \(model.takesPlacement.rawValue)")
             await model.controller.waitForBackgroundWork()
         }
         await model.controller.stopMonitoring()

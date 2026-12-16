@@ -757,8 +757,10 @@ final class AppModel {
             if recording {
                 stopping = true
                 defer { stopping = false }
+                var saved = false
                 do {
                     let s = try await controller.stop()
+                    saved = true
                     lastProblems = s.problems
                     message = s.problems.isEmpty ? String(format: "Take %03d saved · %@", s.take, duration(s.durationSeconds ?? 0))
                                                  : "Take \(s.take) saved with \(s.problems.count) problem\(s.problems.count == 1 ? "" : "s")"
@@ -779,6 +781,8 @@ final class AppModel {
                 badOnStop = false
                 recording = false; live = false; countdown = nil; recordStart = nil; takeNumber = nil; health = nil
                 reload()
+                // A project's first take: show where takes go. Once: after that it's open or closed as the user left it.
+                if saved, takes.count == 1 { showTakes = true }
                 await restartMonitoring()
             } else {
                 defer { starting = false }
