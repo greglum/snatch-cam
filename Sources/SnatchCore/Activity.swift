@@ -139,9 +139,18 @@ struct ActivityTracker {
         now.windows = visible()
         if locked { now.locked = true }
         // Always-on-top panels are in front of everything without having the focus.
-        if let front = windows.first(where: \.normal), now.windows?.contains(where: { $0.id == front.id }) == true { now.focus = front.id }
+        if let front = windows.indices.first(where: { windows[$0].normal && !isPartOfAnother($0) }).map({ windows[$0] }), now.windows?.contains(where: { $0.id == front.id }) == true { now.focus = front.id }
         place(now, at: t)
         if let f = now.focus, let w = windows.first(where: { $0.id == f }) { retitle(w, at: t) }
+    }
+
+    /// Some apps draw menus, popovers and sheets as ordinary windows: untitled, over a larger titled one of the same app.
+    /// The focus stays with that one.
+    private func isPartOfAnother(_ i: Int) -> Bool {
+        let w = windows[i]
+        return w.title.isEmpty && windows[(i + 1)...].contains {
+            $0.normal && $0.app == w.app && !$0.title.isEmpty && $0.bounds.intersects(w.bounds) && w.bounds.width * w.bounds.height < $0.bounds.width * $0.bounds.height / 2
+        }
     }
 
     private mutating func place(_ now: ActivityEvent, at t: Double) {
@@ -264,7 +273,8 @@ struct ActivityTracker {
 
     private mutating func release(_ press: Press, right: Bool, _ p: CGPoint, _ t: Double) {
         guard !press.at.isEmpty else { return }   // not in any movie
-        let dragged = hypot(p.x - press.from.x, p.y - press.from.y) > 4
+        // A quick click is seldom quite still.
+        let dragged = hypot(p.x - press.from.x, p.y - press.from.y) > (t - press.t < 0.25 ? 12 : 4)
         var e = ActivityEvent(press.t, dragged ? .drag : .click)
         e.app = press.app; e.at = press.at
         if right { e.button = "right" }

@@ -57,6 +57,11 @@ private func win(_ id: UInt32, _ app: String, _ x: Double, _ y: Double, _ w: Dou
     a.finish(at: 6)
     e = a.takeEvents()
     #expect(e.count == 1 && e[0].focus == 2 && e[0].windows?.map(\.app) == ["Panel", "Slack"] && e[0].windows?[1].covered == ["SCREEN": 50])
+    // A menu drawn as a window of its own doesn't take the focus; an untitled window of another app does.
+    let edge = win(6, "Edge", 0, 0, 1000, 500, title: "Page")
+    a.scan([win(7, "Edge", 100, 100, 160, 80), edge], frames: f, at: 6.2)
+    a.scan([win(8, "Player", 100, 100, 160, 80), edge], frames: f, at: 6.4)
+    #expect(a.takeEvents().map(\.focus) == [6, 8])
     // In front, but on a display that isn't recorded: not named.
     a.scan([win(5, "Mail", 1200, 0, 300, 300, title: "Private"), code], frames: f, at: 7)
     e = a.takeEvents()
@@ -95,12 +100,13 @@ private func win(_ id: UInt32, _ app: String, _ x: Double, _ y: Double, _ w: Dou
     a.pointer(p(100, 100, right: true, 102, 6), at: 3); a.pointer(p(100, 100, 102, 6), at: 3.1)
     a.pointer(p(100, 100, down: true, 103, 6), at: 4); a.pointer(p(200, 100, 103, 6), at: 4.5)
     a.pointer(p(1500, 100, 104, 6), at: 5)   // on another display
+    a.pointer(p(100, 100, down: true, 105, 6), at: 5.5); a.pointer(p(103, 95, 105, 6), at: 5.6)   // a shaky click
     var e = a.takeEvents()
-    #expect(e.map(\.type) == [.click, .click, .click, .drag] && e.map(\.t) == [1, 2, 3, 4])
+    #expect(e.map(\.type) == [.click, .click, .click, .drag, .click] && e.map(\.t) == [1, 2, 3, 4, 5.5])
     #expect(e[0].app == "Code" && e[0].at == ["SCREEN": [20, 40], "CODE": [20, 40]])
     #expect(e[1].app == "Slack" && e[1].at == ["SCREEN": [1600, 40]])   // not in the movie of the other window
     #expect(e[2].button == "right" && e[3].until == 4.5 && e[3].to?["SCREEN"] == [400, 200])
-    for i in 0..<60 { a.pointer(p(100, 100, 104, 6, 50 + UInt32(min(i, 30))), at: 6 + Double(i) / 60) }
+    for i in 0..<60 { a.pointer(p(100, 100, 105, 6, 50 + UInt32(min(i, 30))), at: 6 + Double(i) / 60) }
     e = a.takeEvents()
     #expect(e.count == 1 && e[0].type == .scroll && abs((e[0].until ?? 0) - 6.5) < 0.01)
 }
