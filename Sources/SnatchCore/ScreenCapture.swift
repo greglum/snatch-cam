@@ -29,7 +29,9 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @u
         func filter(excludeSelf: Bool = false) async throws -> (SCContentFilter, part: CGRect?) {
             switch self {
             case .display(let id, let area):
-                let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+                // onScreenWindowsOnly: true omits apps with no visible window right now; use false when hiding Snatch Cam
+                // so a window opened or unminimised mid-take is still excluded.
+                let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: !excludeSelf)
                 guard let display = content.displays.first(where: { $0.displayID == id }) else {
                     throw SnatchError.notFound("the display is asleep or disconnected (id \(id))")
                 }

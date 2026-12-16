@@ -25,6 +25,8 @@ The arrow next to the button lists the open windows by app, if you'd rather pick
 
 **An area** is a fixed part of one display. It records whatever is there. You can record several areas of one display, and the whole display as well.
 
+To keep Snatch Cam's own windows out of display and area recordings (and their previews), turn on **Hide Snatch Cam from screen recordings** in **Settings › Recording** (<kbd>⌘,</kbd>). Single-window recordings are unaffected.
+
 ## Change a source's settings
 
 Click **⋯** next to a source you are recording. What you can change depends on the kind:
