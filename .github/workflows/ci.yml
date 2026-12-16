@@ -1,9 +1,10 @@
 name: CI
 
+# Once per pull request, not again after the merge: scripts/release.sh runs the same tests on main before it publishes.
 on:
-  push:
-    branches: [main]
   pull_request:
+    paths-ignore: ["site/**", "**.md"]
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
