@@ -235,10 +235,32 @@ public enum Recovery {
         func release() { flock(fd, LOCK_UN); close(fd) }
     }
 
+    /// Whether a movie has its `moov` box. The first one is written with the first fragment, about two seconds in; a take
+    /// that stopped before that has only sample data, which nothing describes. Throws when the file can't be read.
+    static func hasIndex(_ url: URL) throws -> Bool {
+        let h = try FileHandle(forReadingFrom: url)
+        defer { try? h.close() }
+        let end = try h.seekToEnd()
+        var at: UInt64 = 0
+        while at + 8 <= end {
+            try h.seek(toOffset: at)
+            guard let head = try h.read(upToCount: 16).map([UInt8].init), head.count >= 8 else { return false }
+            if head[4..<8].elementsEqual("moov".utf8) { return true }
+            func number(_ bytes: ArraySlice<UInt8>) -> UInt64 { bytes.reduce(0) { $0 << 8 | UInt64($1) } }
+            var size = number(head[0..<4])
+            if size == 1, head.count == 16 { size = number(head[8..<16]) }
+            // 0: it goes on to the end of the file, as the sample data does until the first fragment is closed.
+            guard size >= 8, size <= end - at else { return false }
+            at += size
+        }
+        return false
+    }
+
     /// Rewrites a fragmented movie as a finished one (passthrough). Returns its duration.
     static func finalizeMovie(_ url: URL) async throws -> Double {
         let fm = FileManager.default
-        if fm.fileExists(atPath: url.path), ExternalMedia.fileSize(url) == 0 { throw NothingRecorded() }
+        // No index: nothing will ever open it. Any other failure to open it may pass (a drive that is not there yet).
+        guard try hasIndex(url) else { throw NothingRecorded() }
         let asset = AVURLAsset(url: url)
         let duration = try await asset.load(.duration).seconds
         guard duration.isFinite, duration > 0 else { throw NothingRecorded() }
