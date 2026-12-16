@@ -1988,6 +1988,13 @@ struct LanguageSpy: TranscriptionProvider {
     #expect(TelemetryConfig.isReportable(problem: "at 0:12: SCREEN: 4 frames dropped"))
 }
 
+@Test func anExternalDriveIsNotFull() {
+    #expect(HealthMonitor.freeBytes(important: 0, plain: 314_310_656) == 314_310_656)   // as an exFAT volume answers
+    #expect(HealthMonitor.freeBytes(important: 52_000, plain: 43_000) == 52_000)
+    #expect(HealthMonitor.freeBytes(important: 0, plain: 0) == 0)
+    #expect(HealthMonitor.freeBytes(important: nil, plain: nil) == nil)
+}
+
 @Test func diskGaugeNeverWaitsForTheDisk() async throws {
     let gate = DispatchSemaphore(value: 0), reads = Locked(0)
     let gauge = DiskGauge { _, folder in

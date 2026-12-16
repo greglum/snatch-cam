@@ -5,6 +5,7 @@ Every release, newest first. `scripts/release.sh` takes a version's notes from h
 ## 0.3.5 — 2026-12-16
 
 - **Fixed: system audio could be silent or garbled.** It was silent when the sound output also has inputs (an audio interface, Loopback), and sharp with tiny gaps when the output did not run at 48 kHz. Changing the output or its sample rate during a take now works too.
+- **Fixed: recording to an external drive always warned that there were 0 minutes left.**
 - **Fixed: a double click on Record cancelled the take.**
 - **Fixed: one bad frame from a camera could end its movie.**
 - **Fixed: short freezes** while macOS worked out the free disk space, listed devices, or looked for interrupted takes.
