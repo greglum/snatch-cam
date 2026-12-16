@@ -196,6 +196,28 @@ public final class DeviceCapture: NSObject, AVCaptureVideoDataOutputSampleBuffer
         lock.lock(); observers = obs; lock.unlock()
     }
 
+    /// Why nothing arrives from a device that opened without an error, as far as macOS or the session knows.
+    func whySilent(video: Bool) -> String {
+        guard let d = video ? camera : mic else { return "it is not open" }
+        var opened: String?
+        if video {
+            let cs = cameraStats, code = UInt32(bitPattern: d.transportType)
+            let bus = String(decoding: [24, 16, 8, 0].map { UInt8(truncatingIfNeeded: code >> UInt32($0)) }.filter { (33...126).contains($0) }, as: UTF8.self)
+            opened = "\(cs.width)×\(cs.height) at \(Int(cs.fps.rounded())) fps\(bus.isEmpty ? "" : ", \(bus)")"
+        }
+        return Self.whySilent(failure: failure, connected: d.isConnected, suspended: d.isSuspended, inUse: d.isInUseByAnotherApplication, camera: opened)
+    }
+
+    /// `camera`: how it was opened; nil for a mic.
+    static func whySilent(failure: String?, connected: Bool, suspended: Bool, inUse: Bool, camera: String?) -> String {
+        if !connected { return "it was disconnected" }
+        if suspended { return "it is switched off (the lid or its privacy cover is closed)" }
+        if inUse { return "it is in use by another app. Quit that app or stop it using the device, then try again" }
+        if let failure { return failure }
+        guard let camera else { return "macOS gives no reason. Unplug it and plug it in again, or pick another input" }
+        return "macOS gives no reason. It may be a virtual camera whose app isn't running; otherwise unplug it and plug it in again (opened as \(camera))"
+    }
+
     private func fail(_ why: String) { _failure.mutate { if $0 == nil { $0 = why } } }
 
     public func setSinks(video: ((CVPixelBuffer, CMTime) -> Void)?, audio: ((CMSampleBuffer) -> Void)?) {
