@@ -169,11 +169,16 @@ enum Telemetry {
         SentrySDK.capture(event: event)
     }
 
-    static func capture(message: String, problems: [String] = [], _ context: String) {
+    /// A take that was saved with problems: one report for each kind of problem, all with the whole list.
+    static func capture(takeProblems problems: [String]) {
         refreshNames()
-        SentrySDK.capture(message: scrub(message)) { scope in
-            scope.setTag(value: context, key: "where")
-            if !problems.isEmpty { scope.setExtra(value: problems.map { scrub($0) as String }, key: "problems") }
+        let all = problems.map { scrub($0) as String }
+        for kind in Set(all.map(TelemetryConfig.kind(problem:))).sorted() {
+            SentrySDK.capture(message: "Take saved with a problem: \(kind)") { scope in
+                scope.setFingerprint(["take-problem", kind])
+                scope.setTag(value: "take", key: "where")
+                scope.setExtra(value: all, key: "problems")
+            }
         }
     }
 }
