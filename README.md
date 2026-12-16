@@ -6,7 +6,7 @@ A multi-source video recorder for macOS, for people who make videos and can't af
 
 [![Watch the 51-second walkthrough of Snatch Cam](assets/walkthrough.jpg)](https://snatch.camera/walkthrough.mp4)
 
-- Record any number of displays, cameras, microphones and system audio at once. Each source goes to its own file, all on one clock, with a shared timecode.
+- Record any number of displays, windows, areas of a screen, cameras, microphones and system audio at once. Each source goes to its own file, all on one clock, with a shared timecode.
 - Choose which audio is embedded in which movie. Every mic also gets its own WAV.
 - Files are playable at every moment, even after a crash or power cut (fragmented MOV). Audio drift is corrected onto the host clock.
 - Projects and takes with ratings and markers; transcripts and summaries (ten providers, see below, or Apple on-device); search by what was said.
@@ -28,7 +28,8 @@ open "dist/Snatch Cam.app"        # first record asks for camera, mic, screen + 
 
 **Main window:**
 - Sources are listed on the left. Click the circle to arm one. Right-click an input to hide it; "+ N hidden" under a group shows them again. Hover an armed source and click **⋯** for its settings: name, codec, bitrate, fps, size, bit depth.
-- Hover a display in the list to see a red outline around that monitor (not while recording, so it is never in a take).
+- **+ Area or window** dims the screens: click a window to record only that, or drag over an area (⇧ for 16:9). Its arrow lists the windows by name.
+- Hover a display, area or window in the list to see a red outline around it (not while recording, so it is never in a take).
 - Previews are live before you record. Record reuses the open devices, so a take starts in under a second. The camera tile has overlays: thirds, centre, title safe, and 16:9 or 9:16 crop frames (the outside is dimmed).
 - The eye in the header turns monitoring off: with nothing recording, every camera, mic and screen is closed and macOS's "in use" indicators go out, so the app can stay open all day. The eye on a tile does the same for that one source. Record still works: it opens the devices first, so that take starts a moment later, and closes them afterwards. The header setting is kept between launches.
 - A mic stays "not heard yet" until something reaches it at voice level (above −40 dBFS); after that, silence never triggers a warning. Its row says "Not heard yet: say something". If a take is 10 s in and the mic still hasn't heard anything (the wrong mic, or muted), a red banner says so.
@@ -85,6 +86,7 @@ snatch project use pod                                  # switch by unique prefi
 
 Every take is a folder: `takes/007 2026-12-08 14.22.10/` holding one file per armed source:
 - **`SCREEN.mov`**, **`SCREEN 2.mov`**…: one per display, HEVC 10-bit (8-bit on Intel, where the encoder can't keep up with 10).
+- **`AREA.mov`**, **`SAFARI.mov`**…: one per area, and one per window, named after its app.
 - **`TALKING HEAD.mov`**, **`CAMERA 2.mov`**…: one per camera.
 - **`MIC.wav`**, **`MIC 2.wav`**…, **`SYSTEM.wav`**: 24-bit Broadcast WAV, always written.
 - **`take.json`**: sources, device fingerprints, health report, rating.
@@ -106,6 +108,23 @@ snatch scene set --audio-in "SCREEN=MIC" --audio-in "SCREEN 2=" --audio-in "TALK
 ```
 
 MCP: `update_scene` with `"display": ["RD280U", "RD320UA"]` and `"audio_in_video": {"SCREEN 2": []}`.
+
+### Windows and areas
+
+```sh
+snatch sources                                             # also lists the open windows
+snatch scene set --window "Safari,Terminal"                # by app or title, each to its own file
+snatch scene set --area "1920x1080+200+100"                # WIDTHxHEIGHT+X+Y, in pixels of the main display
+snatch scene set --area "RD280U@1280x720+0+0,RD280U@1280x720+1280+0"
+```
+
+A window is recorded by itself: move it, or cover it with others, and the picture stays the same. The movie keeps the size the
+window had when the take started; resize it during the take and it is scaled to fit. After its app was closed, it is
+found again by title, or if it is the app's only window. A minimised window sends no picture.
+
+An area is a fixed part of one display, whatever is there. One display can have several, next to a recording of the whole.
+
+MCP: `update_scene` with `"window": ["Safari"]` and `"area": ["1920x1080+200+100"]`.
 
 **Encoder limit.** The footer's chip icon shows the estimated video encoder load. On the M1 Max, two
 3840-wide screens with a 4K camera is too much (frames queue up and motion stutters); one screen at 3840 plus one at

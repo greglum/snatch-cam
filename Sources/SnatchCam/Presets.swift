@@ -37,8 +37,12 @@ struct EncodingPreset: Codable, Hashable, Identifiable {
         set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: "encodingPresets") }
     }
 
+    /// Windows have the displays' presets.
+    private static func kind(_ k: SourceKind) -> SourceKind { k.isScreen ? .display : k }
+
     static func all(_ kind: SourceKind) -> (builtIn: [EncodingPreset], saved: [EncodingPreset]) {
-        (builtIn.filter { $0.kind == kind }, saved.filter { $0.kind == kind })
+        let kind = Self.kind(kind)
+        return (builtIn.filter { $0.kind == kind }, saved.filter { $0.kind == kind })
     }
 
     init(name: String, kind: SourceKind, codec: VideoCodec, bitrate: Int, fps: Int32? = nil, maxLongEdge: Int? = nil, tenBit: Bool? = nil, note: String? = nil) {
@@ -48,9 +52,9 @@ struct EncodingPreset: Codable, Hashable, Identifiable {
 
     /// The output's current settings as a preset.
     init(name: String, from o: SceneOutput) {
-        self.init(name: name, kind: o.kind, codec: o.codec, bitrate: o.bitrate,
-                  fps: o.kind == .display ? o.fps : nil, maxLongEdge: o.kind == .display ? o.maxLongEdge : nil,
-                  tenBit: o.kind == .display ? o.tenBit : nil)
+        self.init(name: name, kind: Self.kind(o.kind), codec: o.codec, bitrate: o.bitrate,
+                  fps: o.kind.isScreen ? o.fps : nil, maxLongEdge: o.kind.isScreen ? o.maxLongEdge : nil,
+                  tenBit: o.kind.isScreen ? o.tenBit : nil)
     }
 
     func apply(to o: inout SceneOutput) {
@@ -65,7 +69,7 @@ struct EncodingPreset: Codable, Hashable, Identifiable {
     }
 
     func matches(_ o: SceneOutput) -> Bool {
-        guard o.kind == kind, o.codec == codec else { return false }
+        guard Self.kind(o.kind) == kind, o.codec == codec else { return false }
         if !o.isProRes && o.bitrate != bitrate { return false }
         if kind == .display { return o.fps == fps && o.maxLongEdge == maxLongEdge && o.size == nil && o.tenBit == tenBit }
         return true

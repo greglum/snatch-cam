@@ -26,7 +26,10 @@ final class AppModel {
 
     var projects: [Project] = []
     var project: Project? { didSet { projectEpoch += 1; resolveScene() } }
+    /// The devices connected now (not windows).
     var catalog: [SourceInfo] = [] { didSet { resolveScene() } }
+    /// The windows open now, front to back.
+    private(set) var windows: [SourceInfo] = [] { didSet { resolveScene() } }
     var takes: [TakeRecord] = [] { didSet { takesEpoch += 1 } }
 
     var recording = false
@@ -115,10 +118,61 @@ final class AppModel {
     /// Outlines a display while its sidebar row is under the pointer.
     @ObservationIgnored private let outline = DisplayOutline()
 
-    func hoverDisplay(_ s: SourceInfo, _ inside: Bool) {
-        guard s.kind == .display, let id = CGDirectDisplayID(s.id) else { return }
+    /// `part`: the row of an area or a window.
+    func hoverDisplay(_ s: SourceInfo, part: SceneOutput? = nil, _ inside: Bool) {
+        let row = part?.key ?? s.id
         // Not during a take (or its start): it would be in the recording.
-        if inside, !controller.isRecording, !busy { outline.show(id) } else { outline.hide(id) }
+        guard s.kind.isScreen, let id = UInt32(s.id), inside, !controller.isRecording, !busy, !picker.picking else { return outline.hide(row) }
+        if s.kind == .window { outline.show(row, window: id) } else { outline.show(row, display: id, area: part?.area) }
+    }
+
+    // MARK: Areas and windows
+
+    @ObservationIgnored private let picker = ScreenPicker()
+
+    /// Areas and windows in the scene, also those whose window is closed: their rows are the only place to remove them.
+    var parts: [SceneOutput] { scene.outputs.filter { $0.area != nil || $0.kind == .window } }
+
+    /// Dims the screens: click a window or drag over an area to record it.
+    func pickPart() {
+        guard !sourcesLocked else { return }
+        guard project != nil else { message = "No project — create one with ⌘P"; return }
+        guard Permission.screen.status == .granted else { showPermissions = true; return }
+        outline.hide()
+        picker.pick { [weak self] part in
+            guard let self else { return }
+            switch part {
+            case .window(let id):
+                if let w = SourceCatalog.windows().first(where: { $0.id == id }) { self.addWindow(w) } else { self.message = "That window has closed" }
+            case .area(let display, let area):
+                guard let d = self.catalog.first(where: { $0.kind == .display && $0.id == String(display) }) else { return }
+                self.updateScene { $0.add(d, area: area) }
+                self.used(.sourceArm, ["kind": .word(Self.word(.display))])
+            case nil: break
+            }
+        }
+    }
+
+    func changeArea(_ o: SceneOutput) {
+        guard let d = resolved[o.key]?.source, let id = CGDirectDisplayID(d.id) else { message = "\(o.source.name) is not connected"; return }
+        guard !sourcesLocked else { return }
+        outline.hide()
+        picker.pick(only: id, current: o.area) { [weak self] in
+            if case .area(_, let a) = $0 { self?.updateScene { $0[o.key]?.area = a } }
+        }
+    }
+
+    func addWindow(_ w: SourceInfo) {
+        // It may have opened since the last look.
+        if !windows.contains(where: { $0.id == w.id }) { windows.append(w) }
+        guard !isArmed(w) else { message = "\(SourceCatalog.appName(w)) is already being recorded"; return }
+        toggle(w)
+    }
+
+    func removePart(_ o: SceneOutput) {
+        outline.hide(o.key)
+        updateScene { $0.remove(o.key) }
+        used(.sourceDisarm, ["kind": .word(Self.word(o.kind))])
     }
     var grid: GridMode = .thirds { didSet { if grid != oldValue { used(.overlay) } } }
     var frames: [String: CGImage] = [:]
@@ -213,7 +267,7 @@ final class AppModel {
             project = try? library.currentProject()
         }
         // Listing devices can take a while, or hang with the camera service: otherwise only off the main thread.
-        if snapshotting { catalog = SourceCatalog.all() }
+        if snapshotting { setCatalog(SourceCatalog.all()) }
         takes = project.flatMap { try? library.takes(project: $0.id) } ?? []
         // Tabs: keep only projects that still exist, and always show the current one.
         var open = openProjectIDs.filter { id in projects.contains { $0.id == id } }
@@ -405,7 +459,7 @@ final class AppModel {
     /// The permissions the armed sources need.
     var neededPermissions: [Permission] {
         var p: [Permission] = []
-        if !scene.outputs(.display).isEmpty { p.append(.screen) }
+        if !scene.screens.isEmpty { p.append(.screen) }
         if !scene.outputs(.camera).isEmpty { p.append(.camera) }
         if !scene.outputs(.microphone).isEmpty { p.append(.microphone) }
         return p
@@ -435,7 +489,9 @@ final class AppModel {
 
     private func resolveScene() {
         var sc = scene
-        resolved = sc.resolve(catalog: catalog)
+        resolved = sc.resolve(catalog: catalog + windows)
+        // As large as it is now, for the estimates.
+        for i in sc.outputs.indices where sc.outputs[i].kind == .window { if let now = resolved[sc.outputs[i].key]?.source { sc.outputs[i].source = now } }
         let away = Set(sc.outputs.filter { !isConnected($0) }.map(\.key))
         sc.outputs.removeAll { away.contains($0.key) }
         for i in sc.outputs.indices { sc.outputs[i].audio.removeAll { away.contains($0) } }
@@ -560,7 +616,7 @@ final class AppModel {
     func output(for s: SourceInfo) -> SceneOutput? {
         if s.kind == .systemAudio { return scene.outputs(.systemAudio).first }
         let r = resolved
-        return scene.outputs(s.kind).first { r[$0.key]?.source.id == s.id }
+        return scene.outputs(s.kind).first { $0.area == nil && r[$0.key]?.source.id == s.id }
     }
 
     func isArmed(_ s: SourceInfo) -> Bool { output(for: s) != nil }
@@ -586,7 +642,7 @@ final class AppModel {
     }
 
     private static func word(_ k: SourceKind) -> UsageEvent.Word {
-        switch k { case .display: "display"; case .camera: "camera"; case .microphone: "mic"; case .systemAudio: "system_audio" }
+        switch k { case .display: "display"; case .window: "window"; case .camera: "camera"; case .microphone: "mic"; case .systemAudio: "system_audio" }
     }
 
     /// Embeds an audio output in a movie, or takes it out.
@@ -746,7 +802,8 @@ final class AppModel {
         tick += 1
         syncWithController()
         // A take started some other way (the hot key, an agent) while the pointer rests on a display's row.
-        if outline.displayID != nil, controller.isRecording { outline.hide() }
+        if controller.isRecording, outline.shown != nil { outline.hide() }
+        if controller.isRecording, picker.picking { picker.cancel() }
         if let start = recordStart {
             let t = Date().timeIntervalSince(start)
             // Whole seconds: the timer text is all that shows it, so the footer and the menu bar redraw once a second.
@@ -839,8 +896,9 @@ final class AppModel {
             await MainActor.run { [weak self] in
                 guard let self else { return }
                 self.polling = false
-                let changed = devices.map(\.id) != self.catalog.map(\.id)
+                let before = self.devicesInUse
                 self.setCatalog(devices)
+                let changed = self.devicesInUse != before
                 guard !self.recording else { return }
                 // Rated, trashed or imported while this was reading: the list is already newer than what was read.
                 if let takes, let takesData, self.takesEpoch == takesEpoch, !(self.polledTakes?.epoch == takesEpoch && self.polledTakes?.data == takesData) {
@@ -860,11 +918,19 @@ final class AppModel {
         }
     }
 
+    /// What monitoring depends on: the devices, and of the windows only those in the scene (opened again, or another size).
+    private var devicesInUse: [String] {
+        catalog.map(\.id) + scene.outputs(.window).map { o in resolved[o.key].map { "\($0.source.id) \($0.source.detail)" } ?? "" }
+    }
+
     private static func connectedDevices() async -> [SourceInfo] { await Task.detached(priority: .userInitiated) { SourceCatalog.all() }.value }
 
     /// Publishes the device list only when something the window shows about it changed.
-    private func setCatalog(_ devices: [SourceInfo]) {
-        Telemetry.learnNames(devices)
+    private func setCatalog(_ all: [SourceInfo]) {
+        let devices = all.filter { $0.kind != .window }, open = all.filter { $0.kind == .window }
+        if open.map(\.name) != windows.map(\.name) || open.map(\.id) != windows.map(\.id) || open.map(\.detail) != windows.map(\.detail) { windows = open }
+        // Not every window's: titles are anything, "Untitled" too.
+        Telemetry.learnNames(devices + scene.outputs(.window).flatMap { [$0.source, resolved[$0.key]?.source].compactMap { $0 } })
         func shown(_ list: [SourceInfo]) -> [String] { list.map { "\($0.kind.rawValue)|\($0.id)|\($0.name)|\($0.detail)|\($0.unavailable ?? "")|\($0.fingerprint.exactID ?? "")|\($0.fingerprint.vendorModel ?? "")" } }
         if shown(devices) != shown(catalog) { catalog = devices }
     }

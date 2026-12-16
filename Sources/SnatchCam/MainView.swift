@@ -110,7 +110,9 @@ struct Sidebar: View {
     var body: some View {
         MaybeScroll {
             VStack(alignment: .leading, spacing: 0) {
-                group("display", "Displays", model.catalog.filter { $0.kind == .display })
+                group("display", "Screens", model.catalog.filter { $0.kind == .display })
+                ForEach(model.parts) { o in PartRow(model: model, output: o) }
+                AddPart(model: model)
                 group("video", "Cameras", model.catalog.filter { $0.kind == .camera })
                 group("mic", "Audio", model.catalog.filter { $0.kind == .microphone } + model.catalog.filter { $0.kind == .systemAudio })
             }
@@ -128,6 +130,102 @@ struct Sidebar: View {
         ForEach(sources.filter { !model.isHidden($0) }, id: \.id) { s in SourceRow(model: model, source: s) }
         let hidden = sources.filter { model.isHidden($0) }
         if !hidden.isEmpty { HiddenSources(model: model, sources: hidden) }
+    }
+}
+
+/// "+ Area or window": click a window or drag an area on the screen. Its arrow lists the windows by name, also those that
+/// are covered or on another Space. Each becomes its own file.
+struct AddPart: View {
+    let model: AppModel
+    var body: some View {
+        Menu {
+            Section("Windows") {
+                ForEach(Self.apps(model.windows), id: \.name) { app in
+                    if app.windows.count == 1, let w = app.windows.first { item(w, w.name) } else {
+                        Menu(app.name) { ForEach(app.windows, id: \.id) { w in item(w, Self.title(w) ?? "Untitled, \(w.detail)") } }
+                    }
+                }
+            }
+        } label: {
+            Label("Area or window", systemImage: "plus").font(Theme.ui(11, .medium)).foregroundStyle(Theme.muted)
+        } primaryAction: {
+            model.pickPart()
+        }
+        .menuStyle(.borderlessButton).fixedSize()
+        .disabled(model.sourcesLocked || model.project == nil)
+        .padding(.leading, 18).frame(height: 26)
+        .tooltip("Record a single window or a part of a screen: click the window, or drag over the area")
+    }
+
+    func item(_ w: SourceInfo, _ text: String) -> some View {
+        Button(text.count > 60 ? text.prefix(59) + "…" : text) { model.addWindow(w) }.disabled(model.isArmed(w))
+    }
+
+    /// By app, in alphabetical order.
+    static func apps(_ windows: [SourceInfo]) -> [(name: String, windows: [SourceInfo])] {
+        Dictionary(grouping: windows, by: SourceCatalog.appName).map { (name: $0.key, windows: $0.value) }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    static func title(_ w: SourceInfo) -> String? {
+        let app = SourceCatalog.appName(w)
+        return w.name == app ? nil : String(w.name.dropFirst(app.count + 3))
+    }
+}
+
+/// An area or a window in the scene.
+struct PartRow: View {
+    @Bindable var model: AppModel
+    let output: SceneOutput
+    @State private var hover = false
+    @State private var showSettings = false
+
+    /// As it is now; nil while the window is closed or the display is away.
+    var now: SourceInfo? { model.resolved[output.key]?.source }
+    var source: SourceInfo { now ?? output.source }
+    var title: String { output.area != nil ? "Area" : SourceCatalog.appName(source) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 10) {
+                Button { model.removePart(output) } label: {
+                    ZStack {
+                        Circle().strokeBorder(now == nil ? Theme.off : Theme.red, lineWidth: 1.5)
+                        if now != nil { Circle().fill(Theme.red).frame(width: 8, height: 8) }
+                    }
+                    .frame(width: 18, height: 18).contentShape(Circle())
+                }
+                .buttonStyle(.plain).disabled(model.sourcesLocked)
+                .tooltip("Stop recording it and remove it from the list")
+                .accessibilityLabel("Remove \(title)")
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).font(Theme.ui(13, .medium)).foregroundStyle(now == nil ? Theme.faint : Theme.text).lineLimit(1).truncationMode(.tail)
+                    if now == nil {
+                        Text(output.area != nil ? "Display not connected" : "Window not open").font(Theme.ui(10)).foregroundStyle(Theme.amber).lineLimit(1)
+                    } else if let t = output.area != nil ? SourceRow.shortName(source) : AddPart.title(source) {
+                        Text(t).font(Theme.ui(10)).foregroundStyle(Theme.muted).lineLimit(1)
+                    }
+                    Text(output.name + ".mov").font(Theme.mono(10)).foregroundStyle(Theme.faint).lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Text(output.area.map { "\($0.width)×\($0.height)" } ?? source.detail).font(Theme.mono(10)).foregroundStyle(Theme.muted).fixedSize()
+                if !model.recording {
+                    Button { showSettings = true } label: {
+                        Image(systemName: "ellipsis").font(.system(size: 12, weight: .bold)).foregroundStyle(hover || showSettings ? Theme.muted : Theme.faint)
+                            .frame(width: 22, height: 22).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).tooltip("\(output.name) settings").accessibilityLabel("\(output.name) settings")
+                    .popover(isPresented: $showSettings, arrowEdge: .trailing) { SourceSettings(model: model, key: output.key) }
+                }
+            }
+            .frame(minHeight: 32)
+            if now != nil, !model.scene.audios.isEmpty { AudioRoute(model: model, video: output).padding(.leading, 28).padding(.bottom, 6) }
+        }
+        .padding(.leading, 10).padding(.trailing, 12)
+        .background(RoundedRectangle(cornerRadius: 6).fill(hover ? Theme.rowHover : .clear))
+        .padding(.horizontal, 6)
+        .onHover { hover = $0; model.hoverDisplay(source, part: output, $0 && now != nil) }
+        .onDisappear { model.hoverDisplay(source, part: output, false) }
     }
 }
 
@@ -372,7 +470,7 @@ struct Previews: View {
                 if tiles.isEmpty {
                     VStack(spacing: 8) {
                         Image(systemName: "record.circle").font(.system(size: 28)).foregroundStyle(Theme.faint)
-                        Text(model.project == nil ? "Create a project to start" : "Arm a display or camera on the left")
+                        Text(model.project == nil ? "Create a project to start" : "Arm a screen or camera on the left")
                             .font(Theme.ui(12)).foregroundStyle(Theme.muted)
                     }
                 }
@@ -380,8 +478,8 @@ struct Previews: View {
         }
     }
 
-    /// Cameras first, then displays.
-    var activeTiles: [SceneOutput] { (model.scene.outputs(.camera) + model.scene.outputs(.display)).filter(model.isConnected) }
+    /// Cameras first, then displays, areas and windows.
+    var activeTiles: [SceneOutput] { (model.scene.outputs(.camera) + model.scene.screens).filter(model.isConnected) }
 
     /// The column count that makes 16:9 tiles largest.
     static func layout(count: Int, in size: CGSize) -> (cols: Int, width: CGFloat) {

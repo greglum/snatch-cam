@@ -4,6 +4,7 @@ Every release, newest first. `scripts/release.sh` takes a version's notes from h
 
 ## 0.3.5 — 2026-12-16
 
+- **New: record a single window, or an area of the screen.** Click **+ Area or window**, then click a window or drag over an area. Add as many as you like; each gets its own file. A window can be moved, covered or resized during the take.
 - **Fixed: system audio could be silent or garbled.** It was silent when the sound output also has inputs (an audio interface, Loopback), and sharp with tiny gaps when the output did not run at 48 kHz. Changing the output or its sample rate during a take now works too.
 - **Fixed: recording to an external drive always warned that there were 0 minutes left.**
 - **Fixed: a double click on Record cancelled the take.**
@@ -12,6 +13,9 @@ Every release, newest first. `scripts/release.sh` takes a version's notes from h
 - **Fixed: importing from a card used far too much memory,** and could line up a long clip wrongly with a short take.
 - **Fixed: a mic on the second input was not transcribed.**
 - Closing the window no longer cuts off transcriptions of another project or of imported clips.
+- **Fixed: importing a clip again as another shot type could delete a copy you had edited.** Thanks to @greglum.
+- **Fixed: an error from a custom transcription service could replace a transcript with an empty one.** Thanks to @greglum.
+- Audio stays in place after a long dropout, also on a device whose clock is off. Thanks to @greglum.
 - A camera or mic that sends nothing now says why, if macOS knows: in use by another app, lid closed, or disconnected.
 - Sources can't be changed while a take is starting: they looked armed but were not recorded.
 - Error reports leave out more names: of projects, and of cameras that were unplugged.

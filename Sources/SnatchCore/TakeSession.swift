@@ -5,6 +5,8 @@ public struct TakeConfig: Sendable {
     public struct Video: Sendable {
         public var name: String
         public var source: SourceInfo
+        /// Displays: the part to record; nil = all of it.
+        public var area: ScreenArea?
         public var codec: VideoCodec = .hevc
         public var bitrate = 60_000_000
         /// Displays: 30 fps by default. On an M1 Max, native 5K at 60 (or even 30) alongside a 4K HEVC camera
@@ -40,7 +42,8 @@ public struct TakeConfig: Sendable {
 
     /// Which device each output is using. Two configs of one scene differ in this when a device came or went.
     public var sourceKey: String {
-        (videos.map { "\($0.name)=\($0.source.id)" } + audios.map { "\($0.name)=\($0.source.id)" }).joined(separator: "\n")
+        // A window's size is part of it: the capture is opened for one size.
+        (videos.map { "\($0.name)=\($0.source.id)" + ($0.source.kind == .window ? " \($0.source.detail)" : "") } + audios.map { "\($0.name)=\($0.source.id)" }).joined(separator: "\n")
     }
 }
 
@@ -251,7 +254,7 @@ public final class TakeSession: @unchecked Sendable {
     private func openCaptures(_ c: inout Captures, ntsc: inout Bool) async throws {
         guard opensDevices else { return }
         let config = self.config
-        if config.videos.contains(where: { $0.source.kind == .display }) { await PowerAssertion.wakeDisplays() }
+        if config.videos.contains(where: \.source.kind.isScreen) { await PowerAssertion.wakeDisplays() }
 
         // 1. Start every capture (pre-roll). Nothing is written yet. Devices first: the camera's rate decides
         //    whether screens run at an NTSC rate.
@@ -267,18 +270,18 @@ public final class TakeSession: @unchecked Sendable {
         }
         let firstCamera = config.videos.first { $0.source.kind == .camera }.flatMap { c.cameras[$0.name] }
         ntsc = config.screenMatchCameraRate && firstCamera.map { Self.isNTSC($0.cameraStats.fps) } == true
-        for v in config.videos where v.source.kind == .display {
-            guard let id = CGDirectDisplayID(v.source.id) else { throw SnatchError.notFound("display id \(v.source.id)") }
-            let mode = CGDisplayCopyDisplayMode(id)
-            let nw = mode?.pixelWidth ?? 1920, nh = mode?.pixelHeight ?? 1080
-            var (w, h) = v.size ?? (nw, nh)
-            if v.size == nil, let maxEdge = v.maxLongEdge, max(nw, nh) > maxEdge {
-                let scale = Double(maxEdge) / Double(max(nw, nh))
-                // Even dimensions, as HEVC 4:2:0 requires.
-                w = Int((Double(nw) * scale / 2).rounded()) * 2
-                h = Int((Double(nh) * scale / 2).rounded()) * 2
+        for v in config.videos where v.source.kind.isScreen {
+            guard let id = UInt32(v.source.id) else { throw SnatchError.notFound("\(v.source.kind.rawValue) id \(v.source.id)") }
+            var native = Scene.nativeSize(v.source.detail) ?? (1920, 1080)
+            var target = ScreenCapture.Target.window(id)
+            if v.source.kind == .display {
+                if let mode = CGDisplayCopyDisplayMode(id) { native = (mode.pixelWidth, mode.pixelHeight) }
+                let area = v.area?.fitted(to: native)
+                if let area { native = (area.width, area.height) }
+                target = .display(id, area: area)
             }
-            let s = ScreenCapture(displayID: id, width: w, height: h, fps: v.fps, ntsc: ntsc, tenBit: v.tenBit)
+            let (w, h) = v.size ?? Scene.encodedSize(native: native, maxLongEdge: v.maxLongEdge)
+            let s = ScreenCapture(target, width: w, height: h, fps: v.fps, ntsc: ntsc, tenBit: v.tenBit)
             c.screens.append(Screen(name: v.name, capture: s, size: (w, h)))
             try await s.start()
         }
@@ -675,7 +678,7 @@ public final class TakeSession: @unchecked Sendable {
     /// The output whose device has this id, if this session is capturing it (so a preview never opens it twice).
     public func outputName(forSourceID id: String) -> String? {
         let c = config
-        return c.videos.first { $0.source.id == id }?.name
+        return c.videos.first { $0.source.id == id && $0.area == nil }?.name
     }
 
     /// Rates and warnings over the last interval. Read about once a second. Any number of callers may ask (the
@@ -778,7 +781,8 @@ public final class TakeSession: @unchecked Sendable {
             if waiting.isEmpty { return }
             if Date() > deadline {
                 let reasons = waiting.sorted().map { name in
-                    (c.cameras[name]?.whySilent(video: true) ?? c.mics[name]?.whySilent(video: false)).map { "\(name): \($0)" } ?? name
+                    if config.videos.contains(where: { $0.name == name && $0.source.kind == .window }) { return "\(name): its window is minimised or hidden" }
+                    return (c.cameras[name]?.whySilent(video: true) ?? c.mics[name]?.whySilent(video: false)).map { "\(name): \($0)" } ?? name
                 }
                 throw SnatchError.capture("no samples after \(timeout)s from \(reasons.joined(separator: "; "))")
             }

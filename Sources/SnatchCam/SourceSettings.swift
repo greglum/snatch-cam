@@ -15,7 +15,7 @@ struct SourceSettings: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let o = output {
-                Text(o.source.name).font(Theme.ui(13, .semibold)).padding(.bottom, 10)
+                Text(model.resolved[o.key]?.source.name ?? o.source.name).font(Theme.ui(13, .semibold)).lineLimit(2).padding(.bottom, 10)
                 row("Name") {
                     HStack(spacing: 4) {
                         TextField("", text: $name).textFieldStyle(.plain).font(Theme.ui(12, .medium))
@@ -26,7 +26,14 @@ struct SourceSettings: View {
                     }
                 }
                 if o.isVideo { presetRow(o) }
-                if o.kind == .display { displayRows(o) }
+                if let a = o.area {
+                    row("Area") {
+                        Text(a.label).font(Theme.mono(11))
+                        Spacer()
+                        Button("Change…") { model.changeArea(o) }.controlSize(.small)
+                    }
+                }
+                if o.kind.isScreen { displayRows(o) }
                 if o.kind == .camera { cameraRows(o) }
                 divider
                 if o.isVideo { audioInFile(o) } else { moviesWithThis(o) }
@@ -97,7 +104,7 @@ struct SourceSettings: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Saves this \(o.kind == .display ? "display" : "camera")'s codec, bitrate\(o.kind == .display ? ", frame rate, size and depth" : "").")
+            Text("Saves this \(o.kind.isScreen ? "screen" : "camera")'s codec, bitrate\(o.kind.isScreen ? ", frame rate, size and depth" : "").")
         }
     }
 
@@ -140,7 +147,7 @@ struct SourceSettings: View {
         VStack(alignment: .leading, spacing: 6) {
             Text("\(o.name) is embedded in").font(Theme.ui(12)).foregroundStyle(Theme.muted)
             if model.scene.videos.filter(model.isConnected).isEmpty {
-                Text("No displays or cameras armed").font(Theme.ui(12)).foregroundStyle(Theme.faint)
+                Text("No screens or cameras armed").font(Theme.ui(12)).foregroundStyle(Theme.faint)
             }
             // Devices that are away (lid closed, unplugged) aren't listed: they're skipped until they're back.
             ForEach(model.scene.videos.filter(model.isConnected)) { v in
@@ -213,7 +220,7 @@ struct SourceSettings: View {
         return e
     }
 
-    func nativeLongEdge(_ o: SceneOutput) -> Int { PreviewTile.longEdge(model.resolved[o.key]?.source.detail ?? o.source.detail) }
+    func nativeLongEdge(_ o: SceneOutput) -> Int { o.area.map { max($0.width, $0.height) } ?? PreviewTile.longEdge(model.resolved[o.key]?.source.detail ?? o.source.detail) }
 
     func bitrateRow(_ bps: Int, set: @escaping (Int) -> Void) -> some View {
         row("Bitrate") {

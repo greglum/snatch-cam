@@ -48,7 +48,7 @@ func say(_ s: String) {
 /// some items of a batch failed).
 nonisolated(unsafe) var exitStatus: Int32 = 0
 
-let sceneOptions = ["--display", "--camera", "--mic", "--screen-fps", "--screen-size", "--screen-long-edge", "--screen-codec", "--screen-mbps",
+let sceneOptions = ["--display", "--area", "--window", "--camera", "--mic", "--screen-fps", "--screen-size", "--screen-long-edge", "--screen-codec", "--screen-mbps",
                     "--camera-mbps", "--camera-codec", "--screen-name", "--camera-name", "--mic-name", "--audio-in"]
 let sceneFlags = ["--system", "--no-system", "--screen-8bit", "--screen-10bit"]
 
@@ -147,7 +147,7 @@ func printJSON<T: Encodable>(_ v: T) {
 @discardableResult
 func applySceneOptions(_ scene: inout Scene) -> Bool {
     var o: [String: Any] = [:]
-    for (flagName, key) in [("--display", "display"), ("--camera", "camera"), ("--mic", "mic"), ("--screen-fps", "screen_fps"),
+    for (flagName, key) in [("--display", "display"), ("--area", "area"), ("--window", "window"), ("--camera", "camera"), ("--mic", "mic"), ("--screen-fps", "screen_fps"),
                             ("--screen-size", "screen_size"), ("--screen-long-edge", "screen_long_edge"), ("--screen-codec", "screen_codec"), ("--screen-mbps", "screen_mbps"), ("--camera-mbps", "camera_mbps"),
                             ("--camera-codec", "camera_codec"), ("--screen-name", "screen_name"), ("--camera-name", "camera_name"),
                             ("--mic-name", "mic_name")] {
@@ -173,10 +173,10 @@ func describe(_ scene: Scene) -> String {
     var lines: [String] = []
     for o in scene.outputs {
         switch o.kind {
-        case .display:
+        case .display, .window:
             let size = o.size.map { "\($0[0])×\($0[1])" } ?? (o.maxLongEdge.map { "long edge ≤\($0)" } ?? "native")
             let rate = o.isProRes ? "" : ", \(o.bitrate / 1_000_000) Mb/s"
-            lines.append("  \(o.name).mov  ← \(o.source.name)  \(size) @ \(o.fps) fps, \(o.codec.rawValue)\(rate)\(o.tenBit ? " 10-bit" : "")")
+            lines.append("  \(o.name).mov  ← \(o.source.name)\(o.area.map { ", area \($0.label)" } ?? "")  \(size) @ \(o.fps) fps, \(o.codec.rawValue)\(rate)\(o.tenBit ? " 10-bit" : "")")
         case .camera:
             lines.append("  \(o.name).mov  ← \(o.source.name)  \(o.codec.rawValue)\(o.isProRes ? "" : ", \(o.bitrate / 1_000_000) Mb/s")")
         case .microphone: lines.append("  \(o.name).wav  ← \(o.source.name)")

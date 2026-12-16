@@ -9,17 +9,17 @@ import UniformTypeIdentifiers
 public enum Preview {
     static let ci = CIContext()
 
-    /// A display, via ScreenCaptureKit's screenshot API (works while a recording stream runs).
-    public static func display(_ id: CGDirectDisplayID, maxSide: Int = 1280) async throws -> Data {
-        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-        guard let display = content.displays.first(where: { $0.displayID == id }) else { throw SnatchError.notFound("display \(id)") }
+    /// A display, an area of one or a window, via ScreenCaptureKit's screenshot API (works while a recording stream runs).
+    public static func screen(_ target: ScreenCapture.Target, maxSide: Int = 1280) async throws -> Data {
+        let (filter, part) = try await target.filter()
         let cfg = SCStreamConfiguration()
-        let scale = min(1, Double(maxSide) / Double(max(display.width, display.height)))
-        cfg.width = Int(Double(display.width) * scale * 2)   // display.width is in points; ×2 for Retina detail
-        cfg.height = Int(Double(display.height) * scale * 2)
+        let size = part?.size ?? filter.contentRect.size
+        let scale = min(1, Double(maxSide) / max(size.width, size.height, 1))
+        cfg.width = max(2, Int(size.width * scale * 2))   // points; ×2 for Retina detail
+        cfg.height = max(2, Int(size.height * scale * 2))
         cfg.showsCursor = true
-        let image = try await SCScreenshotManager.captureImage(contentFilter: SCContentFilter(display: display, excludingWindows: []), configuration: cfg)
-        return try jpeg(image, maxSide: maxSide)
+        target.configure(cfg, part: part)
+        return try jpeg(try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg), maxSide: maxSide)
     }
 
     /// One frame from a camera, opening it briefly. While a take is recording, use the session's latest frame instead.
