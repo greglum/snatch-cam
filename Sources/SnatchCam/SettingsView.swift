@@ -10,6 +10,7 @@ struct SettingsView: View {
     @State private var keyed: Set<String> = []
     @State private var projectsFolder = URL(fileURLWithPath: NSHomeDirectory())
     @State private var reporting = Telemetry.enabled
+    @State private var counting = Telemetry.usageOn
 
     var body: some View {
         ScrollView {
@@ -79,11 +80,43 @@ struct SettingsView: View {
                     picker(Providers.summary, selection: $settings.summary, effective: settings.effectiveSummary)
                 }
                 Theme.line.frame(height: 1)
+                section("Updates", icon: "arrow.down.circle") {
+                    if let updater = model?.updater {
+                        Toggle(isOn: Binding(get: { updater.checksAutomatically }, set: { updater.checksAutomatically = $0 })) {
+                            Text("Check for updates every day").font(Theme.ui(12))
+                        }
+                        .toggleStyle(.switch).controlSize(.small)
+                        Toggle(isOn: Binding(get: { updater.installsAutomatically }, set: { updater.installsAutomatically = $0 })) {
+                            Text("Download them, and install when Snatch Cam quits").font(Theme.ui(12))
+                        }
+                        .toggleStyle(.switch).controlSize(.small).disabled(!updater.checksAutomatically)
+                        HStack(spacing: 8) {
+                            Text("Version \(Updater.version)").font(Theme.mono(11)).foregroundStyle(Theme.muted)
+                            Spacer()
+                            Button("Check Now") { model?.checkForUpdates() }.controlSize(.small)
+                        }
+                        .padding(.top, 4)
+                        Text("Never during a take: a check, its window and a relaunch all wait until you have stopped.")
+                            .font(Theme.ui(11)).foregroundStyle(Theme.muted)
+                    } else {
+                        Text("Version \(Updater.version), built from source: it does not update itself.").font(Theme.ui(11)).foregroundStyle(Theme.muted)
+                    }
+                }
+                Theme.line.frame(height: 1)
                 section("Privacy", icon: "hand.raised") {
                     Toggle(isOn: Binding(get: { reporting }, set: { reporting = $0; Telemetry.setEnabled($0) })) {
                         Text("Send crash and error reports").font(Theme.ui(12))
                     }
                     .toggleStyle(.switch).controlSize(.small)
+                    Toggle(isOn: Binding(get: { counting }, set: { counting = $0; Telemetry.setUsage($0) })) {
+                        Text("Share usage statistics").font(Theme.ui(12))
+                    }
+                    .toggleStyle(.switch).controlSize(.small)
+                    HStack(spacing: 4) {
+                        Text("Opens, takes and features used, under a random ID. Never names, recordings or transcripts.")
+                        Link("What is sent", destination: UsageNotice.policy)
+                    }
+                    .font(Theme.ui(11)).foregroundStyle(Theme.muted)
                     Text((Telemetry.config ?? TelemetryConfig.resolve(env: [:], builtInDSN: Bundle.main.infoDictionary?["SentryDSN"] as? String, disabled: false))?.hosted == true
                          ? "Reports go to this build's Sentry project. File paths, device names and API keys are removed first; recordings and transcripts are never sent."
                          : "This build has no Sentry project: reports only go to Sentry Local on this Mac (localhost:8969), if it is running.")
@@ -106,6 +139,8 @@ struct SettingsView: View {
         .background(Theme.bg)
         .preferredColorScheme(.dark)
         .onAppear {
+            model?.used(.settings)
+            reporting = Telemetry.enabled; counting = Telemetry.usageOn   // may have been set on the first-launch sheet
             settings = model?.library.transcriptionSettings ?? TranscriptionSettings()
             if let m = model { projectsFolder = m.library.projectsFolder }
             refreshKeys()

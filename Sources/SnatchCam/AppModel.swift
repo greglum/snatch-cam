@@ -94,11 +94,18 @@ final class AppModel {
         didSet {
             guard monitoringOn != oldValue else { return }
             UserDefaults.standard.set(monitoringOn, forKey: "monitoring")
+            used(monitoringOn ? .monitoringOn : .monitoringOff)
             monitoringChanged()
         }
     }
     /// Outputs whose own eye is off, by key: hidden, and closed like the above while nothing is recording.
-    var previewOff: Set<String> = [] { didSet { if previewOff != oldValue { monitoringChanged() } } }
+    var previewOff: Set<String> = [] {
+        didSet {
+            guard previewOff != oldValue else { return }
+            used(previewOff.count > oldValue.count ? .previewOff : .previewOn)
+            monitoringChanged()
+        }
+    }
 
     private func monitoringChanged() {
         clearFrames()   // never an old picture when it comes back on
@@ -113,7 +120,7 @@ final class AppModel {
         // Not during a take (or its start): it would be in the recording.
         if inside, !controller.isRecording, !busy { outline.show(id) } else { outline.hide(id) }
     }
-    var grid: GridMode = .thirds
+    var grid: GridMode = .thirds { didSet { if grid != oldValue { used(.overlay) } } }
     var frames: [String: CGImage] = [:]
     /// Meter levels with peak decay (dBFS), by output name.
     var meters: [String: Double] = [:]
@@ -122,7 +129,7 @@ final class AppModel {
 
     enum TakesPlacement: String { case hidden, drawer, window }
     /// Takes browse as a drawer under the previews, or popped out into their own window.
-    var takesPlacement: TakesPlacement = .hidden
+    var takesPlacement: TakesPlacement = .hidden { didSet { if oldValue == .hidden, takesPlacement != .hidden { used(.takes) } } }
     /// Where ⌘T opens Takes: the last place they were shown.
     var takesPrefersWindow = UserDefaults.standard.bool(forKey: "takesPrefersWindow") {
         didSet { UserDefaults.standard.set(takesPrefersWindow, forKey: "takesPrefersWindow") }
@@ -141,6 +148,17 @@ final class AppModel {
     var takesVisible: Bool { takesPlacement == .window || (takesPlacement == .drawer && mainWindowOpen) }
     /// Work that closing the last window must not cut off.
     var hasBackgroundWork: Bool { recording || busy || controller.isRecording || importProgress != nil || anyTranscribing }
+    /// nil in builds made from source, which have no update feed, and in headless runs.
+    @ObservationIgnored private(set) lazy var updater: Updater? = !Updater.available || snapshotting ? nil
+        : Updater(usage: library.usage, recording: { [unowned self] in recording || busy || controller.isRecording }, working: { [unowned self] in hasBackgroundWork })
+
+    /// The menu item and Settings › Check Now. During a take Sparkle is not asked at all: its alert holds up the main
+    /// queue for as long as it is open, and Stop and ⌥⌘R run there.
+    func checkForUpdates() {
+        guard !recording, !busy, !controller.isRecording else { message = "Stop recording first, then check for updates"; lastProblems = []; return }
+        updater?.check()
+    }
+
     /// A take waiting for the user to confirm it goes to the Trash.
     var pendingTrash: TakeRecord?
     var showProjects = false
@@ -168,6 +186,7 @@ final class AppModel {
 
     init() throws {
         library = try Library()
+        if !CommandLine.arguments.contains("--snapshot") { library.usage.send(to: Telemetry.record) }
         controller = SnatchController(library: library)
         reload()
         permissionsMissing = !missingPermissions.isEmpty
@@ -240,10 +259,13 @@ final class AppModel {
         if !snapshotting { UserDefaults.standard.set(true, forKey: "onboarded") }
         // Only what the armed sources need: a screen-and-mic setup is never asked for the camera.
         let missing = !missingPermissions.isEmpty
-        if missing || (firstRun && !snapshotting) { showPermissions = true }
+        // Also once for someone who set the app up before there were usage statistics: the notice is on that sheet.
+        if missing || ((firstRun || !Telemetry.noticeSeen) && !snapshotting) { showPermissions = true }
+        if !snapshotting { countLaunch(firstRun: firstRun) }
         if !missing { await restartMonitoring() }
         startTicker()
         applyMCPSetting()
+        _ = updater   // starts its daily check
         // Last, and in the background: after a crash in a long take this copies gigabytes, and the window,
         // monitoring and the MCP endpoint must not wait for it.
         Task { await recoverInterruptedTakes() }
@@ -476,6 +498,7 @@ final class AppModel {
                 self.importProgress = nil
                 self.refreshTakes()
                 let ok = chosen.count - failed.count
+                self.library.usage.count("import.finished", 1, ["clips": .int(ok), "failed": .int(failed.count)])
                 self.message = "Imported \(ok) clip\(ok == 1 ? "" : "s")" + (failed.isEmpty ? "" : ", \(failed.count) failed")
                     + (standalone.isEmpty ? "" : " · transcribing \(standalone.count) in the background")
                 self.lastProblems = failed
@@ -498,6 +521,7 @@ final class AppModel {
     func isHidden(_ s: SourceInfo) -> Bool { hiddenSources.contains(Self.hideKey(s)) && !isArmed(s) }
 
     func setHidden(_ s: SourceInfo, _ hidden: Bool) {
+        used(.sourceHide, ["hidden": .flag(hidden)])
         if hidden { hiddenSources.insert(Self.hideKey(s)) } else { hiddenSources.remove(Self.hideKey(s)) }
     }
 
@@ -530,8 +554,13 @@ final class AppModel {
         do {
             try library.updateScene(p.scene, project: p.id)
             project = p
+            used(isArmed(s) ? .sourceArm : .sourceDisarm, ["kind": .word(Self.word(s.kind))])
             Task { await restartMonitoring() }
         } catch { fail(error) }
+    }
+
+    private static func word(_ k: SourceKind) -> UsageEvent.Word {
+        switch k { case .display: "display"; case .camera: "camera"; case .microphone: "mic"; case .systemAudio: "system_audio" }
     }
 
     /// Embeds an audio output in a movie, or takes it out.
@@ -548,14 +577,14 @@ final class AppModel {
         sceneEdit?.cancel()
         sceneEdit = Task {
             try? await Task.sleep(for: .milliseconds(600))
-            if !Task.isCancelled { await restartMonitoring() }
+            if !Task.isCancelled { used(.sourceSettings); await restartMonitoring() }
         }
     }
     private var sceneEdit: Task<Void, Never>?
 
     func addMarker() {
         guard recording else { return }
-        do { let m = try controller.addMarker(); message = "Marker at \(duration(m.seconds))"; lastProblems = [] } catch { fail(error, "marker") }
+        do { let m = try controller.addMarker(); used(.marker); message = "Marker at \(duration(m.seconds))"; lastProblems = [] } catch { fail(error, "marker") }
     }
 
     /// A take queued or being transcribed by this app (not by a `snatch` CLI, which is stopped from its terminal).
@@ -563,7 +592,7 @@ final class AppModel {
 
     /// Takes it out of the queue or stops it; it becomes "interrupted" and can be run again.
     func cancelTranscription(_ t: TakeRecord) {
-        if controller.pipeline.cancel(folder: t.folder) { message = String(format: "Transcription of take %03d cancelled", t.number); lastProblems = [] }
+        if controller.pipeline.cancel(folder: t.folder) { used(.transcribeCancel); message = String(format: "Transcription of take %03d cancelled", t.number); lastProblems = [] }
         reload()
     }
 
@@ -571,13 +600,14 @@ final class AppModel {
     func stopAsBad() {
         guard recording, !busy else { return }
         badOnStop = true
+        used(.stopAsBad)
         toggleRecording()
     }
     private var badOnStop = false
 
     func switchProject(_ p: Project) {
         guard !recording else { message = "Stop recording first"; return }
-        do { try library.setCurrent(p.id) } catch { fail(error, "project") }
+        do { try library.setCurrent(p.id); used(.projectSwitch) } catch { fail(error, "project") }
         reload()
         clearFrames()
         Task { await restartMonitoring() }
@@ -587,6 +617,7 @@ final class AppModel {
         guard !recording else { message = "Stop recording first"; lastProblems = []; return }
         do {
             _ = try library.createProject(name: name, folder: parent?.appendingPathComponent(name))
+            used(.projectCreate)
             reload()
             Task { await restartMonitoring() }
         } catch { fail(error) }
@@ -865,7 +896,9 @@ final class AppModel {
     }
 
     func rate(_ t: TakeRecord, _ r: TakeRating?) {
-        setRating(t, t.rating == r ? nil : r)
+        let new = t.rating == r ? nil : r
+        used(new == .good ? .rateGood : new == .bad ? .rateBad : .rateClear)
+        setRating(t, new)
     }
 
     // MARK: Transcription
@@ -883,6 +916,7 @@ final class AppModel {
 
     /// Queues takes (one at a time, in order) with the provider from Settings, or `provider`.
     func transcribe(_ ts: [TakeRecord], provider: String? = nil) {
+        used(.transcribe, ["takes": .int(ts.count)])
         for t in ts where !PipelineStatus.running.contains(t.pipeline ?? "") && !isRecording(t) {
             controller.processInBackground(folder: t.folder, provider: provider)
         }
@@ -924,7 +958,7 @@ final class AppModel {
     func trash(_ t: TakeRecord) {
         guard !isRecording(t) else { message = String(format: "Take %03d is being recorded — stop first", t.number); lastProblems = []; return }
         // Fails on a volume that is gone or has no Trash: say so, the take is still there.
-        do { _ = try library.trash(take: t) } catch { fail(error, "trash") }
+        do { _ = try library.trash(take: t); used(.trash) } catch { fail(error, "trash") }
         refreshTakes()
     }
 }

@@ -10,7 +10,8 @@ let package = Package(
         .executable(name: "SnatchCam", targets: ["SnatchCam"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/getsentry/sentry-cocoa", from: "8.0.0"),
+        .package(url: "https://github.com/getsentry/sentry-cocoa", from: "9.16.0"),
+        .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.9.0"),
     ],
     targets: [
         .target(name: "SnatchCore"),
@@ -24,7 +25,12 @@ let package = Package(
             ]
         ),
         // The macOS app (SwiftUI). scripts/build-app.sh wraps the binary into "Snatch Cam.app".
-        .executableTarget(name: "SnatchCam", dependencies: ["SnatchCore", .product(name: "Sentry", package: "sentry-cocoa")]),
+        .executableTarget(
+            name: "SnatchCam",
+            dependencies: ["SnatchCore", .product(name: "Sentry", package: "sentry-cocoa"), .product(name: "Sparkle", package: "Sparkle")],
+            // Where the app bundle keeps Sparkle.framework.
+            linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]
+        ),
         .testTarget(name: "SnatchCoreTests", dependencies: ["SnatchCore"]),
         // Runs the built `snatch` as its users do: arguments in, output and exit status out.
         .testTarget(name: "SnatchCLITests", dependencies: ["snatch"]),

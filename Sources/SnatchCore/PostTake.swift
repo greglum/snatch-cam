@@ -115,20 +115,31 @@ public final class PostTakePipeline: @unchecked Sendable {
     }
 
     private func processClaimed(_ take: TakeRecord, provider: String?, summary summaryPref: String? = nil) async throws -> Output {
+        let began = Date()
+        func ended(_ outcome: UsageEvent.Word, _ out: Output? = nil) {
+            let used = provider ?? library.transcriptionSettings.effectiveTranscription
+            let a: [String: UsageEvent.Value] = ["provider": .word(.provider(used)), "outcome": .word(outcome), "titled": .flag(out?.summaryProvider != nil)]
+            library.usage.count("transcription.finished", 1, a)
+            if out != nil { library.usage.measure("transcription.time", Date().timeIntervalSince(began), .seconds, a) }
+        }
         do {
             try Task.checkCancellation()
             let label = String(format: "take %03d", take.number)
-            return try await Deadline.run(seconds: deadline(take), "transcribing \(label)") { [self] in
+            let out = try await Deadline.run(seconds: deadline(take), "transcribing \(label)") { [self] in
                 try await run(take, provider: provider, summary: summaryPref)
             }
+            ended(out.words == 0 ? "no_words" : "done", out)
+            return out
         } catch is CancellationError {
             // Cancelled (`cancel(folder:)`, or the caller's task): not a failure, and it can be run again.
             try? library.setPipeline(PipelineStatus.interrupted, take: take.id)
+            ended("cancelled")
             throw CancellationError()
         } catch {
             // The status is shown in the app and returned by MCP's list_takes, and callers print what is thrown:
             // neither may carry a key or a request URL.
             try? library.setPipeline(PipelineStatus.failedPrefix + Redact.describe(error), take: take.id)
+            ended(.reason(error))
             throw Redact.sanitized(error)
         }
     }

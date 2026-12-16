@@ -37,6 +37,8 @@ public struct TakeRecord: Codable, Sendable {
 public final class Library: @unchecked Sendable {
     public let db: Database
     public let root: URL
+    /// What happens here, for usage statistics. Goes nowhere unless the app says so.
+    public let usage = UsageLog()
 
     /// `home` holds the database (default ~/Library/Application Support/Snatch Cam); `root` holds projects
     /// (default ~/Movies/Snatch Cam). SNATCH_HOME overrides both, for tests.

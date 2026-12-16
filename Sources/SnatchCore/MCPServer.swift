@@ -27,7 +27,7 @@ public final class MCPServer: @unchecked Sendable {
     }
 
     struct Tool {
-        let name: String
+        let name: UsageEvent.Word
         let description: String
         let properties: [String: [String: Any]]
         var required: [String] = []
@@ -112,11 +112,11 @@ public final class MCPServer: @unchecked Sendable {
             return ok([:] as [String: Any])
         case "tools/list":
             return ok(["tools": tools.map { t in
-                ["name": t.name, "description": t.description,
+                ["name": t.name.text, "description": t.description,
                  "inputSchema": ["type": "object", "properties": t.properties, "required": t.required] as [String: Any]] as [String: Any]
             }])
         case "tools/call":
-            guard let name = params["name"] as? String, let tool = tools.first(where: { $0.name == name }) else {
+            guard let name = params["name"] as? String, let tool = tools.first(where: { $0.name.text == name }) else {
                 return err(-32602, "unknown tool \(params["name"] ?? "")")
             }
             let arguments = params["arguments"] as? [String: Any] ?? [:]
@@ -137,6 +137,8 @@ public final class MCPServer: @unchecked Sendable {
 
     /// Runs a tool and wraps what it returns (or throws) as an MCP tool result.
     private func call(_ tool: Tool, _ arguments: [String: Any]) async -> [String: Any] {
+        var failed = false
+        defer { library.usage.count("agent.call", 1, ["tool": .word(tool.name), "failed": .flag(failed)]) }
         do {
             let result = try await tool.run(arguments)
             if let img = result as? MCPImage {
@@ -147,6 +149,7 @@ public final class MCPServer: @unchecked Sendable {
             if let obj = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] { r["structuredContent"] = obj }
             return r
         } catch {
+            failed = true
             return ["content": [["type": "text", "text": "\(error)"]], "isError": true]
         }
     }
@@ -297,7 +300,7 @@ public final class MCPServer: @unchecked Sendable {
              properties: ["project": Self.projectProp, "max_seconds": ["type": "number", "description": "Stop automatically after this long (1 s to 24 h)."]]) { [unowned self] a in
             // Checked before anything starts: a negative value used to stop the take at once, a huge one trapped.
             let max = try Arg.double(a["max_seconds"], "max_seconds", 1...86_400)
-            let started = try await controller.start(projectName: a["project"] as? String)
+            let started = try await controller.start(projectName: a["project"] as? String, by: .agent)
             if let max {
                 // The timer belongs to this take, known by its folder: take numbers repeat across projects. If the take
                 // ended some other way (the window's Stop, a crash recovery), whatever is recording when the timer
