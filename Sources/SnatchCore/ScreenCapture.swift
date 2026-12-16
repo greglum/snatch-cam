@@ -53,10 +53,18 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @u
     /// Set while we stop the stream ourselves, so that is not mistaken for a failure.
     private let stopping = Locked(false)
 
-    /// Whether frames are 10-bit. Asked for at init; false after `start` if the stream would only start in 8-bit.
+    /// Not on Intel: 10-bit capture starts there, but the encoder can't keep up with it. On a 2019 MacBook Pro (i9) 3072×1920
+    /// at 60 fps stuttered and 4K at 60 hung, where 8-bit had no stalls.
+    #if arch(x86_64)
+    static let canKeepUpInTenBit = false
+    #else
+    static let canKeepUpInTenBit = true
+    #endif
+
+    /// Whether frames are 10-bit. Asked for at init; false on Intel, and after `start` if the stream would only start in 8-bit.
     public private(set) var tenBit: Bool
     public init(displayID: CGDirectDisplayID, width: Int, height: Int, fps: Int32 = 60, ntsc: Bool = false, tenBit: Bool = true) {
-        self.displayID = displayID; self.width = width; self.height = height; self.fps = fps; self.tenBit = tenBit
+        self.displayID = displayID; self.width = width; self.height = height; self.fps = fps; self.tenBit = tenBit && Self.canKeepUpInTenBit
         frameDuration = ntsc ? CMTime(value: 1001, timescale: fps * 1000) : CMTime(value: 1, timescale: fps)
     }
 
