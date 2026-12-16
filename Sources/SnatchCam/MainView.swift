@@ -208,7 +208,7 @@ struct PartRow: View {
                     Text(output.name + ".mov").font(Theme.mono(10)).foregroundStyle(Theme.faint).lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Text(output.area.map { "\($0.width)×\($0.height)" } ?? source.detail).font(Theme.mono(10)).foregroundStyle(Theme.muted).fixedSize()
+                if let r = RecordedAs(output, source: source) { r.label }
                 if !model.recording {
                     Button { showSettings = true } label: {
                         Image(systemName: "ellipsis").font(.system(size: 12, weight: .bold)).foregroundStyle(hover || showSettings ? Theme.muted : Theme.faint)
@@ -298,11 +298,13 @@ struct SourceRow: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .tooltip(source.kind.isScreen || source.kind == .camera ? source.detail : "")
                 if armed, let tier = model.matchTier(source), tier != .exact {
                     Image(systemName: "link").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.blue)
                         .tooltip("Device moved; found again by \(tier == .vendorModel ? "model" : "name")")
                 }
-                Text(spec).font(Theme.mono(11)).foregroundStyle(Theme.muted)
+                // What will be recorded. What the device can do is in its settings, and here only as a tooltip.
+                if let o = output, let r = RecordedAs(o, source: source) { r.label }
                 // Always there (only brighter under the pointer): a control that exists only on hover cannot be reached
                 // from the keyboard or by VoiceOver.
                 if let o = output, !model.recording {
@@ -350,29 +352,40 @@ struct SourceRow: View {
             .replacingOccurrences(of: " Camera", with: "")
     }
 
-    /// "5K·60", "4K", "↻" for rotated displays.
-    var spec: String {
-        let nums = source.detail.split(whereSeparator: { !$0.isNumber }).compactMap { Int($0) }
-        switch source.kind {
-        case .display:
-            guard nums.count >= 3 else { return "" }
-            let k = Self.resolution(max(nums[0], nums[1]))
-            return "\(k)·\(nums[2])" + (source.detail.contains("rotated") ? " ↻" : "")
-        case .camera:
-            guard nums.count >= 2 else { return "" }
-            return Self.resolution(max(nums[0], nums[1]))
-        default: return ""
-        }
+}
+
+/// How a movie will be recorded, with the settings it has now.
+struct RecordedAs {
+    /// "2560×1440"
+    let size: String
+    /// "30 fps"; nil for a camera, whose frame rate isn't chosen.
+    let rate: String?
+    /// "2560×1440 · 30 · HEVC"
+    let stats: String
+    /// "2560×1440 at 30 fps, HEVC at 60 Mb/s, 10-bit"
+    let full: String
+
+    /// nil for audio, and while the size isn't known.
+    init?(_ o: SceneOutput, source: SourceInfo) {
+        guard o.isVideo, let native = o.area.map({ ($0.width, $0.height) }) ?? Scene.nativeSize(source.detail) else { return nil }
+        let screen = o.kind.isScreen
+        let (w, h) = screen ? Scene.encodedSize(o, native: native) : native
+        let codec = o.isProRes4444 ? "ProRes 4444" : o.codec == .proresProxy ? "ProRes Proxy" : o.codec == .proresLT ? "ProRes LT" : o.codec == .h264 ? "H.264" : "HEVC"
+        size = "\(w)×\(h)"
+        rate = screen ? "\(o.fps) fps" : nil
+        stats = size + (screen ? " · \(o.fps)" : "") + " · \(codec)"
+        full = size + (screen ? " at \(o.fps) fps" : "") + ", \(codec)"
+            + (o.isProRes || o.isProRes4444 ? "" : " at \(o.bitrate / 1_000_000) Mb/s")
+            + (screen ? o.tenBit && !o.keepsTransparency ? ", 10-bit" : ", 8-bit" : "")
     }
 
-    static func resolution(_ longEdge: Int) -> String {
-        switch longEdge {
-        case 5000...: "5K"
-        case 3800...: "4K"
-        case 2500...: "1440"
-        case 1900...: "1080"
-        default: "\(longEdge)"
+    @MainActor var label: some View {
+        VStack(alignment: .trailing, spacing: 1) {
+            Text(size).foregroundStyle(Theme.muted)
+            if let rate { Text(rate).foregroundStyle(Theme.faint) }
         }
+        .font(Theme.mono(10)).fixedSize()
+            .tooltip("Records \(full)").accessibilityLabel("Records \(full)")
     }
 }
 
@@ -562,14 +575,7 @@ struct PreviewTile: View {
         if model.recording, let v = model.health?.video.first(where: { $0.name == o.name }) {
             return String(format: "● %.2f · %d drop%@", model.fps[o.name] ?? v.writtenFPS, v.dropped, v.encoderBacklog > 2 ? " · q\(v.encoderBacklog)" : "")
         }
-        let codec = o.isProRes4444 ? "PRORES 4444" : o.codec == .proresProxy ? "PRORES" : o.codec == .proresLT ? "PRORES LT" : o.codec.rawValue.uppercased()
-        if isCamera {
-            let cam = model.resolved[o.key]?.source
-            return "\(cam.map { SourceRow.resolution(Self.longEdge($0.detail)) } ?? "") · \(codec)"
-        }
-        // A stored size of the wrong length is ignored (as the encoder does), not indexed.
-        let size = o.size.flatMap { $0.count == 2 ? "\($0[0])×\($0[1])" : nil } ?? (o.maxLongEdge.map { "≤\($0)" } ?? "native")
-        return "\(size) · \(o.fps) · \(codec)"
+        return RecordedAs(o, source: model.resolved[o.key]?.source ?? o.source)?.stats ?? ""
     }
 
     static func longEdge(_ detail: String) -> Int {

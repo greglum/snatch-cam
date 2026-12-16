@@ -25,9 +25,27 @@ import Testing
     #expect(SourceRow.shortName(source(.microphone, "MacBook Pro Microphone")) == "MacBook Pro Mic")
     #expect(SourceRow.shortName(source(.camera, "Live Streamer CAP 4K")) == "CAP 4K")
     #expect(SourceRow.shortName(source(.systemAudio, "System Audio")) == "System")
-    #expect([5120, 3840, 2560, 1920, 1280].map(SourceRow.resolution) == ["5K", "4K", "1440", "1080", "1280"])
     #expect(PreviewTile.longEdge("up to 1080×1920 · AVerMedia") == 1920)
     #expect(PreviewTile.longEdge("no numbers") == 0)
+}
+
+/// The sidebar said "5K·60" for a 5K display at 60 Hz that was being recorded at 2560 and 30 fps.
+@Test @MainActor func theSidebarSaysWhatIsRecorded() {
+    func output(_ kind: SourceKind, _ detail: String, _ change: (inout SceneOutput) -> Void = { _ in }) -> RecordedAs? {
+        let s = SourceInfo(kind: kind, id: "x", name: "X", detail: detail, fingerprint: DeviceFingerprint(exactID: "x", vendorModel: nil, name: "X"))
+        var o = SceneOutput(source: s, name: "X"); o.bitrate = 60_000_000; o.tenBit = true; change(&o)
+        return RecordedAs(o, source: s)
+    }
+    let display = output(.display, "5120×2880 @ 60 Hz · main") { $0.maxLongEdge = 2560 }
+    #expect(display?.size == "2560×1440" && display?.rate == "30 fps" && display?.stats == "2560×1440 · 30 · HEVC")
+    #expect(display?.full == "2560×1440 at 30 fps, HEVC at 60 Mb/s, 10-bit")
+    #expect(output(.display, "5120×2880 @ 60 Hz") { $0.maxLongEdge = nil; $0.fps = 60 }?.stats == "5120×2880 · 60 · HEVC")
+    #expect(output(.display, "1920×1080 @ 60 Hz")?.size == "1920×1080")                   // never scaled up
+    #expect(output(.display, "5120×2880 @ 60 Hz") { $0.size = [1280, 720] }?.size == "1280×720")
+    #expect(output(.window, "2552×3224")?.stats == "2552×3224 · 30 · HEVC")
+    let camera = output(.camera, "up to 3840×2160 · AVerMedia") { $0.codec = .proresLT }
+    #expect(camera?.full == "3840×2160, ProRes LT" && camera?.rate == nil)
+    #expect(output(.display, "") == nil && output(.microphone, "Apple 48000 2") == nil)
 }
 
 /// The average colour of a small area, in points from the top left.

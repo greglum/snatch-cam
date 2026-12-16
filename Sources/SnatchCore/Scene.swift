@@ -218,7 +218,7 @@ public struct Scene: Codable, Sendable {
         return (max(2, Int((Double(w) * k / 2).rounded()) * 2), max(2, Int((Double(h) * k / 2).rounded()) * 2))
     }
 
-    static func nativeSize(_ detail: String) -> (Int, Int)? {
+    public static func nativeSize(_ detail: String) -> (Int, Int)? {
         let n = detail.split(whereSeparator: { !$0.isNumber }).compactMap { Int($0) }
         return n.count >= 2 ? (n[0], n[1]) : nil
     }
