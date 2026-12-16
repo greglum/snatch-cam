@@ -38,6 +38,17 @@ public final class PowerAssertion: @unchecked Sendable {
     }
 }
 
+/// A MacBook's lid. Closed, its built-in microphone is cut off in hardware, though macOS still lists it and opens it.
+enum Lid {
+    /// False also where there is no lid.
+    static var isClosed: Bool {
+        let root = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPMrootDomain"))
+        guard root != 0 else { return false }
+        defer { IOObjectRelease(root) }
+        return IORegistryEntryCreateCFProperty(root, "AppleClamshellState" as CFString, nil, 0)?.takeRetainedValue() as? Bool ?? false
+    }
+}
+
 /// System sleep and wake, from IOKit on a dispatch queue. NSWorkspace's sleep notifications only arrive where there is
 /// an AppKit run loop, so `snatch record` never saw them; this works in any process. A sleep is acknowledged only after
 /// the handler has run, so a take's marker is on disk before the Mac goes down.

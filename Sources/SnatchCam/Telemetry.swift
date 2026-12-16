@@ -139,6 +139,14 @@ enum Telemetry {
 
     static func scrub(_ s: String) -> String { Redact.personal(s, names: names.value.map { (name: $0.key, placeholder: $0.value) }) }
 
+    /// Something that happened to the Mac, sent only along with an error that follows it. Fixed words, nothing personal.
+    static func note(_ what: StaticString) {
+        guard enabled else { return }
+        let crumb = Breadcrumb(level: .info, category: "mac")
+        crumb.message = "\(what)"
+        SentrySDK.addBreadcrumb(crumb)
+    }
+
     /// Strings anywhere inside an extras or breadcrumb value.
     static func scrub(_ v: Any) -> Any {
         switch v {

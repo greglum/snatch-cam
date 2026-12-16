@@ -149,18 +149,26 @@ public enum Segmenter {
     /// longer than 3 s with "No dialogue".
     static func finish(_ input: [TakeSegments.Segment], words: [Transcript.Word], total: Double) -> [TakeSegments.Segment] {
         let end = max(total, words.last?.end ?? 0)
-        var segs = input.sorted { $0.start < $1.start }.map { s -> TakeSegments.Segment in
+        let segs = input.sorted { $0.start < $1.start }.map { s -> TakeSegments.Segment in
             var s = s
             s.start = max(0, s.start - 0.25); s.end = min(end, s.end + 0.35)
             return s
         }.filter { $0.end > $0.start }
-        for i in segs.indices.dropFirst() where segs[i].start < segs[i - 1].end {
-            let mid = (segs[i].start + segs[i - 1].end) / 2
-            segs[i - 1].end = mid; segs[i].start = mid
+        var clean: [TakeSegments.Segment] = []
+        for var s in segs {
+            if var prev = clean.last, s.start < prev.end {
+                let start = max(s.start, prev.start)
+                let mid = (start + prev.end) / 2
+                if s.end <= mid { continue }
+                prev.end = mid
+                clean[clean.count - 1] = prev
+                s.start = mid
+            }
+            clean.append(s)
         }
         var out: [TakeSegments.Segment] = []
         var cursor = 0.0
-        for s in segs where s.end > s.start {
+        for s in clean {
             if s.start - cursor > 3 { out.append(.init(start: cursor, end: s.start, kind: .silence, label: "No dialogue")) }
             out.append(s)
             cursor = s.end

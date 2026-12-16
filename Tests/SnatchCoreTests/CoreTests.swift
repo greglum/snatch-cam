@@ -2004,6 +2004,12 @@ struct LanguageSpy: TranscriptionProvider {
     #expect(why("capture stopped (runtime error)") == "capture stopped (runtime error)" && reported(why("capture stopped (runtime error)")))
     #expect(why().contains("opened as 1920×1080 at 30 fps, usb") && reported(why()))
     #expect(!why(camera: nil).contains("camera"))
+    // A built-in mic under a closed lid is switched off; a USB one is not, nor the built-in one with the lid open.
+    let builtIn: Int32 = 0x626C_746E, usb: Int32 = 0x7573_6220   // 'bltn', 'usb '
+    #expect(DeviceCapture.switchedOff(suspended: false, transport: builtIn, lidClosed: true))
+    #expect(!DeviceCapture.switchedOff(suspended: false, transport: builtIn, lidClosed: false))
+    #expect(!DeviceCapture.switchedOff(suspended: false, transport: usb, lidClosed: true))
+    #expect(DeviceCapture.switchedOff(suspended: true, transport: usb, lidClosed: false))
 }
 
 private func window(_ id: String, _ app: String, _ title: String, _ size: String = "1280×800") -> SourceInfo {
