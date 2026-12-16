@@ -562,7 +562,7 @@ struct PreviewTile: View {
         if model.recording, let v = model.health?.video.first(where: { $0.name == o.name }) {
             return String(format: "● %.2f · %d drop%@", model.fps[o.name] ?? v.writtenFPS, v.dropped, v.encoderBacklog > 2 ? " · q\(v.encoderBacklog)" : "")
         }
-        let codec = o.codec == .proresProxy ? "PRORES" : o.codec == .proresLT ? "PRORES LT" : o.codec.rawValue.uppercased()
+        let codec = o.isProRes4444 ? "PRORES 4444" : o.codec == .proresProxy ? "PRORES" : o.codec == .proresLT ? "PRORES LT" : o.codec.rawValue.uppercased()
         if isCamera {
             let cam = model.resolved[o.key]?.source
             return "\(cam.map { SourceRow.resolution(Self.longEdge($0.detail)) } ?? "") · \(codec)"

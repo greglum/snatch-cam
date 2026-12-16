@@ -43,6 +43,8 @@ final class SharingIconCover {
     /// Every pixel of the drawing, and one per point to look around with: a frame without the icon is searched whole.
     private var fine = Template(), coarse = Template()
     private var last: Place?
+    /// Where the drawing in it is: not quite the middle.
+    private var drawing = (x: 0.0, y: 0.0)
     /// What the icon looked like around `last`, to know it again with the pointer on top of it.
     private var seen: [SIMD4<Float>] = []
 
@@ -69,7 +71,7 @@ final class SharingIconCover {
 
     private func stillThere(_ f: Frame) -> Place? {
         guard let last else { return nil }
-        if score(f, last.x, last.y, fine) >= accepted { remember(f, last); return last }
+        if score(f, drawing.x, drawing.y, fine) >= accepted { remember(f, last); return last }
         // The pointer covers a part of it; the rest is as it was.
         let now = samples(f, last)
         let same = zip(now, seen).filter { d in let e = abs(d.0 - d.1); return max(e.x, e.y, e.z) < 0.05 }.count
@@ -107,10 +109,29 @@ final class SharingIconCover {
         func at(_ dx: Double) -> SIMD4<Float> { f[Int(exact.x + dx * scale), Int(exact.y)] }
         func apart(_ a: SIMD4<Float>, _ b: SIMD4<Float>) -> Float { let e = abs(a - b); return max(e.x, e.y, e.z) }
         let inside = apart(at(-29), at(-20)) + apart(at(29), at(20)), outside = apart(at(-29), at(-36)) + apart(at(29), at(36))
-        let place = Place(x: exact.x, y: exact.y, style: inside < outside ? .large : .small)
+        let style = inside < outside ? Style.large : .small
+        let place = Place(x: middle(f, exact.x, style.halfWidth, 12) { f[$0, Int(exact.y)] },
+                          y: middle(f, exact.y, style.halfHeight, 4) { f[Int(exact.x - 16 * scale), $0] }, style: style)
         last = place
+        drawing = (exact.x, exact.y)
         remember(f, place)
         return place
+    }
+
+    /// The middle of the icon along a line through it. The drawing in it isn't in the same spot on every version of macOS.
+    /// `from` is the middle by the drawing; it stays when the ends aren't where an icon of this size has them.
+    private func middle(_ f: Frame, _ from: Double, _ half: Double, _ clear: Double, _ at: (Int) -> SIMD4<Float>) -> Double {
+        func end(_ way: Int) -> Int? {
+            let start = Int(from + Double(way) * clear * scale), inside = at(start)
+            for i in 0...Int((half + 4 - clear) * scale) {
+                let e = abs(at(start + way * i) - inside)
+                if max(e.x, e.y, e.z) > 0.06 { return start + way * i }
+            }
+            return nil
+        }
+        guard let a = end(-1), let b = end(1), abs(Double(b - a - 1) - 2 * half * scale) <= 5 * scale else { return from }
+        let found = Double(a + b + 1) / 2
+        return abs(found - from) <= 2.5 * scale ? found : from
     }
 
     private func remember(_ f: Frame, _ p: Place) { seen = samples(f, p) }
@@ -195,8 +216,15 @@ final class SharingIconCover {
         let x0 = Int((p.x - (st.halfWidth + 1) * scale).rounded()), x1 = Int((p.x + (st.halfWidth + 1) * scale).rounded())
         let y0 = Int((p.y - (st.halfHeight + 1) * scale).rounded()), y1 = Int((p.y + (st.halfHeight + 1) * scale).rounded())
         // The title bar, from what is left and right of the icon.
+        let across = f[x0 - 1, Int(p.y)] - f[x1 + 1, Int(p.y)]
         for y in max(0, y0)...min(f.px.height - 1, max(0, y1)) {
-            let left = f[x0 - 1, y], right = f[x1 + 1, y]
+            let right = f[x1 + 1, y]
+            var left = f[x0 - 1, y]
+            // Near the top the pixel on the left can be on the window's rounded corner: then go by the one on the right.
+            if y < Int(p.y) {
+                let expected = right + across, e = abs(left - expected)
+                if max(e.x, e.y, e.z, e.w) > 0.02 { left = expected }
+            }
             for x in max(0, x0)...min(f.px.width - 1, max(0, x1)) {
                 f[x, y] = left + (right - left) * (Float(x - x0 + 1) / Float(x1 - x0 + 2))
             }

@@ -3,7 +3,17 @@ import CoreMedia
 import Foundation
 import VideoToolbox
 
-public enum VideoCodec: String, Sendable, Codable { case hevc, h264, proresProxy, proresLT }
+public enum VideoCodec: String, Sendable, Codable {
+    case hevc, h264, proresProxy, proresLT
+
+    /// Transparent windows are HEVC with alpha, but on Intel ProRes 4444: the encoder those Macs have for HEVC with alpha
+    /// is a slow one. An i9 with a T2 wrote 1920×1080 at 32 fps and 3072×1920 at 16, and in ProRes 4444 at 124 and 47.
+    #if arch(x86_64)
+    public static let transparentIsProRes = true
+    #else
+    public static let transparentIsProRes = false
+    #endif
+}
 
 public struct VideoSpec: Sendable {
     public var codec: VideoCodec = .hevc
@@ -14,8 +24,9 @@ public struct VideoSpec: Sendable {
     public var tenBit: Bool
     /// The frames have the sRGB curve (screens), not a camera's Rec. 709 one. The file must say which.
     public var sRGB = false
-    /// The frames are BGRA and what is see-through in them stays so (HEVC only, 8-bit).
+    /// The frames are BGRA (8-bit) and what is see-through in them stays so. Only with `codec` HEVC; see `transparentIsProRes`.
     public var alpha = false
+    var alphaInProRes = VideoCodec.transparentIsProRes
     public init(width: Int, height: Int, fps: Double, bitrate: Int, tenBit: Bool) {
         self.width = width; self.height = height; self.fps = fps; self.bitrate = bitrate; self.tenBit = tenBit
     }
@@ -88,12 +99,12 @@ public final class VideoFileWriter: @unchecked Sendable {
         writer.shouldOptimizeForNetworkUse = false
 
         let codecType: AVVideoCodecType = switch spec.codec {
-        case .hevc: spec.alpha ? .hevcWithAlpha : .hevc
+        case .hevc: !spec.alpha ? .hevc : spec.alphaInProRes ? .proRes4444 : .hevcWithAlpha
         case .h264: .h264
         case .proresProxy: .proRes422Proxy
         case .proresLT: .proRes422LT
         }
-        let isProRes = spec.codec == .proresProxy || spec.codec == .proresLT
+        let isProRes = spec.codec == .proresProxy || spec.codec == .proresLT || codecType == .proRes4444
         let profile: String = spec.codec == .h264 ? AVVideoProfileLevelH264HighAutoLevel
             : (spec.tenBit && !spec.alpha ? kVTProfileLevel_HEVC_Main10_AutoLevel as String : kVTProfileLevel_HEVC_Main_AutoLevel as String)
         var compression: [String: Any] = [

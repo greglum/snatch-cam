@@ -43,7 +43,9 @@ Unless you change them, screens are recorded at 30 fps in HEVC, no wider than 38
 
 To lay a window over something else in your editor, click **⋯** next to the window and set **Corners** to **Transparent**. Everything see-through in the window stays see-through, including the background of a translucent one.
 
-The movie is then HEVC with alpha, in 8-bit color, so this isn't offered for H.264 or ProRes. Not every editor reads transparency in HEVC: try a short take in yours first.
+The movie is then HEVC with alpha, in 8-bit color, so this isn't offered for H.264 or ProRes. Not every editor reads transparency in HEVC: try a short take in yours first. DaVinci Resolve does.
+
+On an Intel Mac the movie is ProRes 4444 instead, because those Macs can't write HEVC with alpha fast enough. Editors read it well, but the files are big: up to about 150 GB an hour for 1920 × 1080 at 30 fps.
 
 ### The sharing icon
 

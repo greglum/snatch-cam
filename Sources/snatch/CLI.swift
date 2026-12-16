@@ -181,8 +181,8 @@ func describe(_ scene: Scene) -> String {
         switch o.kind {
         case .display, .window:
             let size = o.size.map { "\($0[0])×\($0[1])" } ?? (o.maxLongEdge.map { "long edge ≤\($0)" } ?? "native")
-            let rate = o.isProRes ? "" : ", \(o.bitrate / 1_000_000) Mb/s"
-            lines.append("  \(o.name).mov  ← \(o.source.name)\(o.area.map { ", area \($0.label)" } ?? "")  \(size) @ \(o.fps) fps, \(o.codec.rawValue)\(rate)\(o.keepsTransparency ? " transparent" : o.tenBit ? " 10-bit" : "")\(o.kind == .window && o.coverIcon ? ", sharing icon covered" : "")")
+            let rate = o.isProRes || o.isProRes4444 ? "" : ", \(o.bitrate / 1_000_000) Mb/s"
+            lines.append("  \(o.name).mov  ← \(o.source.name)\(o.area.map { ", area \($0.label)" } ?? "")  \(size) @ \(o.fps) fps, \(o.isProRes4444 ? "prores4444" : o.codec.rawValue)\(rate)\(o.keepsTransparency ? " transparent" : o.tenBit ? " 10-bit" : "")\(o.kind == .window && o.coverIcon ? ", sharing icon covered" : "")")
         case .camera:
             lines.append("  \(o.name).mov  ← \(o.source.name)  \(o.codec.rawValue)\(o.isProRes ? "" : ", \(o.bitrate / 1_000_000) Mb/s")")
         case .microphone: lines.append("  \(o.name).wav  ← \(o.source.name)")

@@ -91,6 +91,8 @@ public struct SceneOutput: Codable, Sendable, Identifiable, Equatable {
 
     public var isProRes: Bool { codec == .proresProxy || codec == .proresLT }
     public var keepsTransparency: Bool { kind == .window && transparent && codec == .hevc }
+    /// What the movie is written in, whatever `codec` says: a transparent window on an Intel Mac.
+    public var isProRes4444: Bool { keepsTransparency && VideoCodec.transparentIsProRes }
 }
 
 /// Numbers from outside: CLI flags and MCP tool arguments, which arrive as Int, Double or String. `Int(_: Double)`,
@@ -224,7 +226,7 @@ public struct Scene: Codable, Sendable {
     /// Estimated share of the hardware encoder these outputs need (1 = at the measured limit).
     public var encoderLoad: Double {
         var px = 0.0
-        for o in videos where !o.isProRes {
+        for o in videos where !o.isProRes && !o.isProRes4444 {
             guard let native = o.nativeSize else { continue }
             if o.kind.isScreen {
                 let (w, h) = Self.encodedSize(o, native: native)
@@ -264,12 +266,12 @@ public struct Scene: Codable, Sendable {
     }
 
     static func videoBytesPerSecond(_ o: SceneOutput) -> Double {
-        guard o.isProRes else { return Double(o.bitrate) / 8 }
+        guard o.isProRes || o.isProRes4444 else { return Double(o.bitrate) / 8 }
         let native = o.nativeSize ?? (1920, 1080)
         let (w, h) = o.kind.isScreen ? encodedSize(o, native: native) : native
         let fps = o.kind.isScreen ? Double(o.fps) : 30
-        // Apple's ProRes white paper: 1920×1080 @ 29.97 is 45 Mb/s (Proxy) and 102 Mb/s (LT).
-        let bitsPerPixel = (o.codec == .proresProxy ? 45e6 : 102e6) / (1920 * 1080 * 29.97)
+        // Apple's ProRes white paper: 1920×1080 @ 29.97 is 45 Mb/s (Proxy), 102 Mb/s (LT) and 330 Mb/s (4444).
+        let bitsPerPixel = (o.isProRes4444 ? 330e6 : o.codec == .proresProxy ? 45e6 : 102e6) / (1920 * 1080 * 29.97)
         return Double(w * h) * fps * bitsPerPixel / 8
     }
 

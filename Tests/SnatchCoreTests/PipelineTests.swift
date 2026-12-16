@@ -230,7 +230,7 @@ private func shown(_ frame: CVPixelBuffer, tenBit: Bool) async throws -> (pixel:
 }
 
 /// A window's rounded corners: see-through, half see-through at the edge, and the colours next to them as they were.
-@Test func aTransparentWindowStaysTransparent() async throws {
+@Test(arguments: [false, true]) func aTransparentWindowStaysTransparent(proRes: Bool) async throws {
     var pb: CVPixelBuffer?
     CVPixelBufferCreate(nil, 320, 240, kCVPixelFormatType_32BGRA, [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &pb)
     let frame = try #require(pb)
@@ -244,7 +244,7 @@ private func shown(_ frame: CVPixelBuffer, tenBit: Bool) async throws -> (pixel:
 
     let url = tempDir().appendingPathComponent("SAFARI.mov"), o = origin(hour: 10)
     var spec = VideoSpec(width: 320, height: 240, fps: 30, bitrate: 10_000_000, tenBit: true)
-    spec.sRGB = true; spec.alpha = true
+    spec.sRGB = true; spec.alpha = true; spec.alphaInProRes = proRes
     let w = try VideoFileWriter(url: url, spec: spec, audioTracks: [], origin: o)
     for i in 0..<30 { w.appendVideo(frame, at: o.host + CMTime(value: CMTimeValue(i), timescale: 30)) }
     let stats = try await w.finish(at: o.host + CMTime(value: 1, timescale: 1))

@@ -10,6 +10,10 @@ private struct Corner {
     var style = SharingIconCover.Style.large
     /// The icon's colour and its drawing's, and the title bar's.
     var pill = [95, 95, 225], drawing = [255, 255, 255], bar = [30, 31, 33]
+    /// How far the drawing is from the icon's middle, in pixels: not the same on every macOS.
+    var shift = 0
+    /// The window's corner is round, with this radius in points.
+    var corner = 0.0
     /// The pointer, as a white block: its top left and size in points.
     var pointer: (x: Int, y: Int, w: Int, h: Int)?
 
@@ -26,15 +30,19 @@ private struct Corner {
                     let dx = (Double(x) + 0.5) / Double(scale) - Double(icon.x), dy = (Double(y) + 0.5) / Double(scale) - Double(icon.y)
                     let straight = max(0, abs(dx) - (style.halfWidth - style.halfHeight))
                     if (straight * straight + dy * dy).squareRoot() <= style.halfHeight { c = pill }
-                    let gx = Int(((dx + 9) * 2).rounded(.down)), gy = Int(((dy + 6.5) * 2).rounded(.down)), g = SharingIconCover.glyph
+                    let gx = Int(((dx - Double(shift) / Double(scale) + 9) * 2).rounded(.down)), gy = Int(((dy + 6.5) * 2).rounded(.down)), g = SharingIconCover.glyph
                     if gy >= 0, gy < g.count, gx >= 0, gx < g[0].count, g[gy][gx] > 4 {
                         let k = (Double(g[gy][gx]) - 4) / 11
                         c = zip(pill, drawing).map { Int(Double($0) + (Double($1) - Double($0)) * k) }
                     }
                 }
                 if let p = pointer, x / scale >= p.x, x / scale < p.x + p.w, y / scale >= p.y, y / scale < p.y + p.h { c = [255, 255, 255] }
+                var alpha = 1.0
+                let cx = corner - (Double(x) + 0.5) / Double(scale), cy = corner - (Double(y) + 0.5) / Double(scale)
+                if cx > 0, cy > 0 { alpha = min(1, max(0, (corner - (cx * cx + cy * cy).squareRoot()) * Double(scale) + 0.5)) }
+                c = c.map { Int(Double($0) * alpha) }
                 let v = c.map { UInt32(tenBit ? $0 * 1023 / 255 : $0) }
-                px[y * row + x] = tenBit ? 3 << 30 | v[0] << 20 | v[1] << 10 | v[2] : 255 << 24 | v[0] << 16 | v[1] << 8 | v[2]
+                px[y * row + x] = tenBit ? 3 << 30 | v[0] << 20 | v[1] << 10 | v[2] : UInt32(alpha * 255) << 24 | v[0] << 16 | v[1] << 8 | v[2]
             }
         }
         CVPixelBufferUnlockBaseAddress(pb!, [])
@@ -92,4 +100,26 @@ private func close(_ a: [Int], _ b: [Int]) -> Bool { zip(a, b).allSatisfy { abs(
     let moved = Corner(icon: (50, 40)).draw()
     #expect(cover.cover(moved, pixelsPerPoint: 2))
     #expect(close(at(moved, 27, 40, 2), [244, 88, 78]))
+}
+
+/// The fill took its colour from the window's rounded corner, which drew a line across the title bar.
+@Test(arguments: [1, 2]) func aRoundCornerLeavesNoLine(scale: Int) {
+    let pb = Corner(scale: scale, corner: 16).draw()
+    #expect(SharingIconCover().cover(pb, pixelsPerPoint: Double(scale)))
+    CVPixelBufferLockBaseAddress(pb, .readOnly)
+    defer { CVPixelBufferUnlockBaseAddress(pb, .readOnly) }
+    let px = CVPixelBufferGetBaseAddress(pb)!.assumingMemoryBound(to: UInt32.self), row = CVPixelBufferGetBytesPerRow(pb) / 4
+    let off = (0..<30 * scale).filter { y in
+        let v = px[y * row + 28 * scale]   // between the first two buttons
+        return v >> 24 < 253 || abs(Int(v >> 16 & 255) - 30) > 3
+    }
+    #expect(off.isEmpty, "rows \(off)")
+}
+
+@Test(arguments: [-3, -1, 2]) func theButtonsGoByTheIconNotItsDrawing(shift: Int) {
+    let pb = Corner(shift: shift).draw()
+    #expect(SharingIconCover().cover(pb, pixelsPerPoint: 2))
+    let all = pixels(pb), w = CVPixelBufferGetWidth(pb)
+    let red = (0..<w).filter { let c = all[32 * w + $0]; return c[0] > 200 && c[1] < 130 && c[2] < 130 }
+    #expect(red.first == 18 && red.last == 45)   // 14 points wide around 16
 }
