@@ -315,20 +315,27 @@ public final class SnatchController: @unchecked Sendable {
                       take: take?.number, folder: take?.folder.path, health: busy ? s?.health() : nil)
     }
 
-    /// A JPEG of a scene source: an output name ("SCREEN 2", "TALKING HEAD"), "screen"/"display" or "camera" for
-    /// the first of that kind, or a device name from list_sources.
-    public func previewFrame(_ which: String, maxSide: Int = 1280) async throws -> Data {
-        let catalog = SourceCatalog.all()
-        let scene = (try? library.currentProject())?.scene ?? Scene()
+    /// The scene output and device that previewFrame shows for `which`.
+    static func previewSource(_ which: String, scene: Scene, catalog: [SourceInfo]) throws -> (output: SceneOutput?, source: SourceInfo) {
         let resolved = scene.resolve(catalog: catalog)
         let lower = which.lowercased()
         let output = scene.videos.first { $0.name.lowercased() == lower }
             ?? (["screen", "display"].contains(lower) ? scene.screens.first : nil)
             ?? (lower == "camera" ? scene.outputs(.camera).first : nil)
         var source = output.flatMap { resolved[$0.key]?.source }
-        if source == nil { source = DeviceMatcher.find(which, kind: .display, in: catalog) ?? DeviceMatcher.find(which, kind: .camera, in: catalog)
+        // A scene output whose device is away is not looked up by its name: "SAFARI" would show another Safari window.
+        if source == nil, output == nil { source = DeviceMatcher.find(which, kind: .display, in: catalog) ?? DeviceMatcher.find(which, kind: .camera, in: catalog)
             ?? DeviceMatcher.find(which, kind: .window, in: catalog) }
-        guard let source else { throw SnatchError.notFound("no display, camera or window matches \"\(which)\"") }
+        guard let source else {
+            throw SnatchError.notFound(output.map { "not connected: \($0.name) \"\($0.source.name)\"" } ?? "no display, camera or window matches \"\(which)\"")
+        }
+        return (output, source)
+    }
+
+    /// A JPEG of a scene source: an output name ("SCREEN 2", "TALKING HEAD"), "screen"/"display" or "camera" for
+    /// the first of that kind, or a device name from list_sources.
+    public func previewFrame(_ which: String, maxSide: Int = 1280) async throws -> Data {
+        let (output, source) = try Self.previewSource(which, scene: (try? library.currentProject())?.scene ?? Scene(), catalog: SourceCatalog.all())
         // The live capture's frame when this source is being monitored or recorded (no second camera open), whether
         // it was asked for by output name or by device name.
         if let live = liveSession, let name = output?.name ?? live.outputName(forSourceID: source.id), let pb = live.latestFrame(name) {
