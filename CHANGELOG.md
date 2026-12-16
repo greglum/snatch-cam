@@ -2,6 +2,16 @@
 
 Every release, newest first. `scripts/release.sh` takes a version's notes from here: they become the GitHub release, the website's changelog and what the app shows before it updates.
 
+## 0.3.10 — 2026-12-16
+
+Five fixes by @greglum:
+
+- **Fixed: a take could be left unfinished** when the AI agent that started it disconnected. `snatch mcp` now stops it properly.
+- **Fixed: creating a project in a folder could overwrite a `project.json`** that Snatch couldn't read. It now refuses and leaves the file alone.
+- Previewing a window that has been closed says so. It could show another window of the same app.
+- `snatch activity --project NAME 3` works with the project before the take number.
+- The amount of missing system audio is right when the output doesn't run at 48 kHz.
+
 ## 0.3.9 — 2026-12-16
 
 - **Fixed: windows with transparent corners stuttered on Intel Macs.** They are now recorded as ProRes 4444 there, which those Macs can write fast enough. The files are big. On Apple silicon they are still HEVC.
