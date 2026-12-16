@@ -8,7 +8,7 @@ Press <kbd>⌘T</kbd>, or click the film icon in the header. Takes opens at the 
 
 Your takes are on the left, newest first, each with a picture from its movie, its length and its title. Click one, or press <kbd>↑</kbd> and <kbd>↓</kbd>, to switch. What was said in the open take is on the right, under **Transcript**.
 
-The list shows every take in the project, newest first, with its title once it has one. A take with problems has an amber warning sign. Select it to read them.
+A take with problems has an amber warning sign. Select it to read them.
 
 ## Play a take
 
