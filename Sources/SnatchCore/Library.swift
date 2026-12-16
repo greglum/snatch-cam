@@ -172,15 +172,15 @@ public final class Library: @unchecked Sendable {
         if let other = all.first(where: { Self.same(URL(fileURLWithPath: $0.folder).standardizedFileURL.path, dir.path) }) {
             throw SnatchError.capture("\(dir.path) is already the folder of project \"\(other.name)\"")
         }
-        try FileManager.default.createDirectory(at: dir.appendingPathComponent("takes"), withIntermediateDirectories: true)
         // A folder that already holds a project (its index was lost, or it came from another Mac) keeps its own scene
         // and gets its takes back. Otherwise a new project starts from the current one's scene, so devices carry over.
-        let existing = Self.readProjectFile(dir)
+        let existing = try Self.loadProjectFile(dir)
         // That folder's project keeps its own name: rewriting its project.json under another one would rename a
         // project behind its back (and anything else using that folder would follow the wrong name).
         if let existing, !Self.same(existing.name, clean) {
             throw SnatchError.capture("\(dir.path) already holds project \"\(existing.name)\"; open it under that name")
         }
+        try FileManager.default.createDirectory(at: dir.appendingPathComponent("takes"), withIntermediateDirectories: true)
         let scene = existing?.scene ?? (try? currentProject())?.scene ?? Scene()
         // The row and "current" together: a failure between them would leave a project that was never switched to.
         let id = try db.transaction {
@@ -250,8 +250,26 @@ public final class Library: @unchecked Sendable {
         try enc.encode(ProjectFile(name: p.name, scene: p.scene)).write(to: URL(fileURLWithPath: p.folder).appendingPathComponent("project.json"), options: .atomic)
     }
 
+    private static func loadProjectFile(_ folder: URL) throws -> ProjectFile? {
+        let url = folder.appendingPathComponent("project.json")
+        let data: Data
+        do {
+            data = try Data(contentsOf: url)
+        } catch let e as NSError where (e.domain == NSCocoaErrorDomain && e.code == NSFileReadNoSuchFileError)
+            || (e.domain == NSPOSIXErrorDomain && e.code == Int(ENOENT)) {
+            return nil
+        } catch {
+            throw SnatchError.capture("unreadable project.json in \(folder.path): \(error.localizedDescription)")
+        }
+        do {
+            return try JSONDecoder().decode(ProjectFile.self, from: data)
+        } catch {
+            throw SnatchError.capture("unreadable project.json in \(folder.path): \(error.localizedDescription)")
+        }
+    }
+
     private static func readProjectFile(_ folder: URL) -> ProjectFile? {
-        (try? Data(contentsOf: folder.appendingPathComponent("project.json"))).flatMap { try? JSONDecoder().decode(ProjectFile.self, from: $0) }
+        try? loadProjectFile(folder)
     }
 
     private func projectFrom(_ r: Database.Row) -> Project {
