@@ -47,6 +47,13 @@ public struct DriftStats: Codable, Sendable {
         guard let gone = missingSeconds, gone > 0.001 else { return "\(mic): the device repeated some sound \(places) (removed)" }
         return String(format: "%@: %.2f s of sound was missing %@ (filled with silence)", mic, gone, places)
     }
+
+    /// What a take's report says when system audio was missing for more than a moment; nil otherwise.
+    /// In seconds: the frames are at the output's rate, which is not always 48 kHz.
+    func problem(systemAudio name: String) -> String? {
+        guard let gone = missingSeconds, gone > 0.1 else { return nil }
+        return String(format: "%@: %.1f s of system audio was missing in %d places (filled with silence)", name, gone, discontinuities)
+    }
 }
 
 /// Resamples an audio stream onto the host clock, so sample k of the output is exactly at outStart + k/48000.
