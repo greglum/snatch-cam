@@ -386,7 +386,11 @@ public struct Scene: Codable, Sendable {
         func setSources(_ key: String, _ kind: SourceKind) throws {
             guard let qs = names(o[key]) else { return }
             // A window's title can have commas in it: the whole text first.
-            let whole = (o[key] as? String).flatMap { kind == .window ? DeviceMatcher.find($0, kind: kind, in: catalog) : nil }
+            let whole = (o[key] as? String).flatMap { q -> SourceInfo? in
+                let trimmed = q.trimmingCharacters(in: .whitespaces)
+                guard kind == .window, trimmed != "none", !trimmed.isEmpty else { return nil }
+                return DeviceMatcher.find(trimmed, kind: kind, in: catalog)
+            }
             let wanted: [SourceInfo] = try whole.map { [$0] } ?? qs.filter { $0 != "none" && !$0.isEmpty }.map { q in
                 guard let s = DeviceMatcher.find(q, kind: kind, in: catalog) else { throw SnatchError.notFound("no \(kind.rawValue) matches \"\(q)\"") }
                 return s
