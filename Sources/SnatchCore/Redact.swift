@@ -69,6 +69,8 @@ extension Redact {
     static let personalPatterns: [(NSRegularExpression, String)] = [
         (#"/Users/[^/\s"']+"#, "/Users/[user]"),
         (#"/Volumes/[^/\n"']+"#, "/Volumes/[volume]"),
+        // A project's folder is named after the project, and holds its takes.
+        (#"/[^/\n"]+/takes(?=/|\b)"#, "/[project]/takes"),
         // "Jane's AirPods", "Sam’s iPhone Microphone": a device named after its owner, listed or not.
         (#"[\p{L}\p{N}][\p{L}\p{N} .-]{0,30}[’']s (AirPods|iPhone|iPad|MacBook|Mac|iMac|Beats|Studio Display|HomePod)( (Pro|Max|Air|Mini|Studio|Microphone|Camera|\d+))*"#, "[device]"),
     ].map { (try! NSRegularExpression(pattern: $0.0), $0.1) }
@@ -139,6 +141,11 @@ public enum TelemetryConfig {
         let spotlight = clean(env["SENTRY_SPOTLIGHT"]).flatMap { isLoopback($0) ? $0 : nil }
         return Resolved(dsn: hosted ?? localDSN, hosted: hosted != nil, spotlight: hosted == nil || spotlight != nil,
                         spotlightURL: spotlight ?? localSpotlight)
+    }
+
+    /// Problems of a take worth a report. A mic that is too loud or hears nothing is for the user to fix, not a bug.
+    public static func isReportable(problem: String) -> Bool {
+        !["clipping. Turn the gain down", "hasn't heard anything since the take started"].contains { problem.contains($0) }
     }
 
     /// Errors that are the app working as intended (a name already taken, a missing key, a permission not yet

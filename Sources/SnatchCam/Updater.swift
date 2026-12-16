@@ -53,6 +53,9 @@ final class Updater: NSObject, SPUUpdaterDelegate, SPUStandardUserDriverDelegate
     nonisolated func standardUserDriverShouldHandleShowingScheduledUpdate(_ update: SUAppcastItem, andInImmediateFocus immediateFocus: Bool) -> Bool {
         !MainActor.assumeIsolated { recording() }
     }
+    /// An alert waits for an answer with the main queue held: the hang detector would report that as a frozen app.
+    nonisolated func standardUserDriverWillShowModalAlert() { MainActor.assumeIsolated { Telemetry.modalOpened() } }
+    nonisolated func standardUserDriverDidShowModalAlert() { MainActor.assumeIsolated { Telemetry.modalClosed() } }
     nonisolated var supportsGentleScheduledUpdateReminders: Bool { true }
 
     nonisolated func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) { MainActor.assumeIsolated { usage.count("update.found") } }

@@ -141,6 +141,14 @@ enum Telemetry {
         }
     }
 
+    // A modal alert or file panel is waiting for the user, not hanging.
+    static func modalOpened() { if SentrySDK.isEnabled { SentrySDK.pauseAppHangTracking() } }
+    static func modalClosed() { if SentrySDK.isEnabled { SentrySDK.resumeAppHangTracking() } }
+    static func whileModal<R>(_ body: () -> R) -> R {
+        modalOpened(); defer { modalClosed() }
+        return body()
+    }
+
     /// An error the user saw in the message bar. Expected ones (a name already taken, a missing key or permission)
     /// are not reported.
     static func capture(_ error: Error, _ context: String) {

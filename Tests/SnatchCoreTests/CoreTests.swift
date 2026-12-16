@@ -1820,6 +1820,9 @@ struct LanguageSpy: TranscriptionProvider {
     #expect(scrub("Insta360 Link Microphone went silent; insta360 link dropped 12 frames") == "[microphone] went silent; [camera] dropped 12 frames")
     #expect(scrub("can't write /Users/jane/Movies/Snatch Cam/P/001/MIC.wav") == "can't write ~/Movies/Snatch Cam/P/001/MIC.wav")
     #expect(scrub("moved to /Users/sam/Desktop/x and /Volumes/Jane SSD/DCIM/1.mov") == "moved to /Users/[user]/Desktop/x and /Volumes/[volume]/DCIM/1.mov")
+    #expect(scrub("/private/tmp/Projects/Secret Launch/takes/002/take.json") == "/private/tmp/Projects/[project]/takes/002/take.json")
+    #expect(scrub("file:///Users/jane/P/Secret%20Launch/takes/002") == "file://~/P/[project]/takes/002")
+    #expect(scrub("12 takes / 3 retakes") == "12 takes / 3 retakes")
     // A device that is not (or no longer) in the list, named after its owner.
     #expect(scrub("mic \"Sam's iPhone Microphone\" disconnected") == "mic \"[device]\" disconnected")
     #expect(scrub("recorded by Jane Appleseed (jane) on Janes-MacBook-Pro") == "recorded by [user] ([user]) on [computer]")
@@ -1950,4 +1953,36 @@ struct LanguageSpy: TranscriptionProvider {
     let silent = dir.appendingPathComponent("silent.mov")
     try Data().write(to: silent)
     #expect(await ExternalSync.align(clip: silent, takeAudio: mic, clockOffset: -2).method == "clock")
+}
+
+@Test func userFixableTakeProblemsAreNotReported() {
+    var warned: [HealthMonitor.Warning] = []
+    let m = HealthMonitor()
+    let levels = AudioLevels(peakDBFS: [-90], clippedSamples: 3)
+    _ = m.audio(.init(name: "MIC", isMic: true, levels: levels), takeSeconds: 12, warn: &warned)
+    #expect(warned.count == 2)
+    #expect(!warned.contains { TelemetryConfig.isReportable(problem: "at 0:12: " + $0.text) })
+    #expect(TelemetryConfig.isReportable(problem: "at 0:12: SCREEN: 4 frames dropped"))
+}
+
+@Test func diskGaugeNeverWaitsForTheDisk() async throws {
+    let gate = DispatchSemaphore(value: 0), reads = Locked(0)
+    let gauge = DiskGauge { _, folder in
+        reads.mutate { $0 += 1 }
+        gate.wait()
+        return .init(freeBytes: 42, folderBytes: folder ? 7 : nil, at: Date())
+    }
+    let url = URL(fileURLWithPath: "/nowhere")
+    // The disk doesn't answer: callers get nothing at once, and only one read waits for it.
+    for _ in 0..<5 { #expect(gauge.reading(url, maxAge: 0) == nil) }
+    gate.signal()
+    var r: DiskGauge.Reading?
+    for _ in 0..<200 where r == nil { try await Task.sleep(for: .milliseconds(10)); r = gauge.reading(url, maxAge: 60) }
+    #expect(r?.freeBytes == 42)
+    #expect(reads.value == 1)
+    // The folder's size was not part of that reading: asking for it reads again, and the old one serves meanwhile.
+    #expect(gauge.reading(url, folder: true, maxAge: 60)?.freeBytes == 42)
+    gate.signal()
+    for _ in 0..<200 where r?.folderBytes == nil { try await Task.sleep(for: .milliseconds(10)); r = gauge.reading(url, folder: true, maxAge: 60) }
+    #expect(r?.folderBytes == 7)
 }
