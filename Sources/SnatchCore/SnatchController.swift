@@ -94,8 +94,11 @@ public final class SnatchController: @unchecked Sendable {
     /// Frame zero of the running take (wall clock): nil while idle and while a start is still opening devices.
     public var recordingSince: Date? { lock.withLock { phase == .recording || phase == .stopping ? session : nil }?.originWall }
 
-    /// Scene plus the devices it resolved to: plugging a device in changes the key even though the scene did not.
-    static func monitorKey(_ scene: Scene, _ config: TakeConfig) -> Data { scene.fingerprint + Data(config.sourceKey.utf8) }
+    /// Scene plus the devices it resolved to (and screen filter options): plugging a device in or toggling hideSelf
+    /// changes the key even though the scene did not.
+    static func monitorKey(_ scene: Scene, _ config: TakeConfig) -> Data {
+        scene.fingerprint + Data((config.sourceKey + (config.hideSelf ? "\nhideSelf" : "")).utf8)
+    }
 
     /// Runs `op` after every earlier one has finished: monitoring restarts, and a take taking the captures over,
     /// never overlap (two sessions opening the same camera, or an older scene finishing last and winning).
@@ -112,14 +115,14 @@ public final class SnatchController: @unchecked Sendable {
     /// Starts a take in the current project (or `projectName`) using its scene, optionally overridden.
     /// `lead`: seconds from now to frame zero (a countdown); default half a second so every writer is open first.
     /// `by`: who asked, for usage statistics.
-    public func start(projectName: String? = nil, scene override: Scene? = nil, lead: Double? = nil, activity: ActivityMode? = nil, by: TakeStarter = .app) async throws -> Started {
+    public func start(projectName: String? = nil, scene override: Scene? = nil, lead: Double? = nil, activity: ActivityMode? = nil, hideSelf: Bool? = nil, by: TakeStarter = .app) async throws -> Started {
         try lock.withLock {
             guard phase == .idle else { throw SnatchError.capture(phase == .starting ? "a take is already starting" : "already recording") }
             phase = .starting
         }
         let asked = Date()
         do {
-            let started = try await begin(projectName: projectName, scene: override, lead: lead, activity: activity)
+            let started = try await begin(projectName: projectName, scene: override, lead: lead, activity: activity, hideSelf: hideSelf)
             lock.withLock { phase = .recording }
             let config = lock.withLock { session }?.config
             let kinds = (config?.videos.map(\.source.kind) ?? []) + (config?.audios.map(\.source.kind) ?? [])
@@ -139,7 +142,7 @@ public final class SnatchController: @unchecked Sendable {
         }
     }
 
-    private func begin(projectName: String?, scene override: Scene?, lead: Double?, activity: ActivityMode?) async throws -> Started {
+    private func begin(projectName: String?, scene override: Scene?, lead: Double?, activity: ActivityMode?, hideSelf: Bool?) async throws -> Started {
         guard let project = try projectName.map({ try library.findProject($0) }) ?? library.currentProject() else {
             throw SnatchError.notFound(projectName.map { "project \"\($0)\"" } ?? "no current project; create one first")
         }
@@ -149,7 +152,8 @@ public final class SnatchController: @unchecked Sendable {
         if !scene.screens.isEmpty { await PowerAssertion.wakeDisplays() }
         let (number, folder) = try library.newTakeFolder(in: project)
         do {
-            let (config, resolutions) = try scene.makeConfig(folder: folder)
+            var (config, resolutions) = try scene.makeConfig(folder: folder)
+            config.hideSelf = hideSelf ?? library.hideSelf
             guard !config.videos.isEmpty || !config.audios.isEmpty else { throw SnatchError.capture("none of the scene's devices are connected") }
             lock.withLock { activeTake = (project, number, folder) }
             // Reuse the monitoring captures if they are for this exact scene on these exact devices, and all still
@@ -278,7 +282,8 @@ public final class SnatchController: @unchecked Sendable {
             guard let project = try library.currentProject() else { await dropMonitor(); return }
             let scene = project.scene.removing(excluding)
             guard !scene.isEmpty else { await dropMonitor(); return }
-            let (config, _) = try scene.makeConfig(folder: project.takesFolder)
+            var (config, _) = try scene.makeConfig(folder: project.takesFolder)
+            config.hideSelf = library.hideSelf
             let key = Self.monitorKey(scene, config)
             if !force, let m = lock.withLock({ monitor }), m.key == key, m.project == project.id, m.session.staleSources().isEmpty { return }
             await dropMonitor()
@@ -332,7 +337,7 @@ public final class SnatchController: @unchecked Sendable {
         switch source.kind {
         case .display, .window:
             guard let id = UInt32(source.id) else { throw SnatchError.notFound("\(source.kind.rawValue) id") }
-            return try await Preview.screen(source.kind == .window ? .window(id) : .display(id, area: output?.area), maxSide: maxSide)
+            return try await Preview.screen(source.kind == .window ? .window(id) : .display(id, area: output?.area), maxSide: maxSide, excludeSelf: library.hideSelf)
         case .camera:
             return try await Preview.camera(uniqueID: source.id, maxSide: maxSide)
         default: throw SnatchError.capture("\(source.name) has no picture")

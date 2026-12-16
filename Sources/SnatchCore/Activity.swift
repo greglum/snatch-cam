@@ -1,3 +1,4 @@
+import AppKit
 import CoreGraphics
 import CoreMedia
 import Foundation
@@ -301,7 +302,7 @@ final class ActivityRecorder: @unchecked Sendable {
     struct Header: Codable { var version = 1; var movies: [ActivityMovie] }
 
     private let queue = DispatchQueue(label: "snatch.activity", qos: .userInitiated)
-    private let folder: URL, origin: CMTime, movies: [ActivityMovie]
+    private let folder: URL, origin: CMTime, movies: [ActivityMovie], excludeSelf: Bool
     private var tracker: ActivityTracker
     private let events: FileHandle, pointer: FileHandle
     private var rows = "", lastRow = "", ticks = 0
@@ -310,8 +311,8 @@ final class ActivityRecorder: @unchecked Sendable {
     private let encoder = { let e = JSONEncoder(); e.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]; return e }()
 
     /// Begins at `origin`, which may be a little in the future.
-    init(folder: URL, origin: CMTime, movies: [ActivityMovie], titles: Bool) throws {
-        self.folder = folder; self.origin = origin; self.movies = movies
+    init(folder: URL, origin: CMTime, movies: [ActivityMovie], titles: Bool, excludeSelf: Bool = false) throws {
+        self.folder = folder; self.origin = origin; self.movies = movies; self.excludeSelf = excludeSelf
         tracker = ActivityTracker(movies: movies, titles: titles)
         var first = try encoder.encode(Header(movies: movies)); first.append(0x0A)
         try first.write(to: folder.appendingPathComponent(Self.eventsFile))
@@ -328,7 +329,7 @@ final class ActivityRecorder: @unchecked Sendable {
     private func tick() {
         let t = max(0, ((HostClock.now() - origin).seconds * 1000).rounded() / 1000)
         if ticks % 6 == 0 {
-            let (list, locked) = Self.onScreen()
+            let (list, locked) = Self.onScreen(excludeSelf: excludeSelf)
             tracker.scan(list, frames: frames(list), locked: locked, at: t)
         }
         func count(_ e: CGEventType) -> UInt32 { CGEventSource.counterForEventType(.combinedSessionState, eventType: e) }
@@ -374,7 +375,7 @@ final class ActivityRecorder: @unchecked Sendable {
 
     /// Ordinary windows and always-on-top panels, front to back. Not the Dock, the menu bar, menus, or anything too small
     /// to be what someone is showing.
-    private static func onScreen() -> (windows: [ActivityTracker.Window], locked: Bool) {
+    private static func onScreen(excludeSelf: Bool = false) -> (windows: [ActivityTracker.Window], locked: Bool) {
         let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
         var locked = false
         let windows = list.compactMap { w -> ActivityTracker.Window? in
@@ -383,6 +384,8 @@ final class ActivityRecorder: @unchecked Sendable {
             let app = w[kCGWindowOwnerName as String] as? String ?? "App", alpha = w[kCGWindowAlpha as String] as? Double ?? 1
             if app == "loginwindow", layer >= 2000, b.minX >= 0, b.width >= 800, alpha > 0 { locked = true }
             guard (0..<20).contains(layer), alpha > 0, b.width >= 100, b.height >= 80 else { return nil }
+            if excludeSelf, let pid = w[kCGWindowOwnerPID as String] as? pid_t,
+               ScreenCapture.isSelfProcess(pid, bundleID: NSRunningApplication(processIdentifier: pid)?.bundleIdentifier) { return nil }
             return .init(id: id, app: app, title: (w[kCGWindowName as String] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
                          bounds: b, normal: layer == 0, opaque: alpha > 0.9)
         }

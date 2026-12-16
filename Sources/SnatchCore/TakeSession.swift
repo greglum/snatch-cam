@@ -40,6 +40,8 @@ public struct TakeConfig: Sendable {
     public var originLeadSeconds = 0.5
     /// Whether the windows, clicks and pointer on the recorded screens are saved with the take (see `ActivityMode`).
     public var activity = ActivityMode.on
+    /// Whether Snatch Cam's own windows are left out of display and area recordings.
+    public var hideSelf = false
     public init(folder: URL) { self.folder = folder }
 
     /// Which device each output is using. Two configs of one scene differ in this when a device came or went.
@@ -285,7 +287,7 @@ public final class TakeSession: @unchecked Sendable {
                 target = .display(id, area: area)
             }
             let (w, h) = v.size ?? Scene.encodedSize(native: native, maxLongEdge: v.maxLongEdge)
-            let s = ScreenCapture(target, width: w, height: h, fps: v.fps, ntsc: ntsc, tenBit: v.tenBit)
+            let s = ScreenCapture(target, width: w, height: h, fps: v.fps, ntsc: ntsc, tenBit: v.tenBit, excludeSelf: config.hideSelf)
             c.screens.append(Screen(name: v.name, capture: s, size: (w, h)))
             try await s.start()
         }
@@ -404,7 +406,7 @@ public final class TakeSession: @unchecked Sendable {
                     case .window(let id): ActivityMovie(name: s.name, kind: .window, width: s.size.0, height: s.size.1, id: id)
                     }
                 }
-                do { w.activity = try ActivityRecorder(folder: config.folder, origin: origin.host, movies: movies, titles: config.activity == .on) }
+                do { w.activity = try ActivityRecorder(folder: config.folder, origin: origin.host, movies: movies, titles: config.activity == .on, excludeSelf: config.hideSelf) }
                 catch { w.activityProblem = Redact.describe(error) }
             }
 

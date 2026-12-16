@@ -225,3 +225,41 @@ private func texts(_ w: [HealthMonitor.Warning]) -> String { w.map(\.text).joine
     let system = HealthMonitor.AudioReading(name: "SYSTEM", isMic: false, levels: AudioLevels(peakDBFS: [-120], clippedSamples: 0), quietSeconds: 600)
     #expect(read(system, 600) == [])
 }
+
+@Test func hideSelfIdentifiesSnatchCamProcesses() {
+    // Bundled app matches by bundle id even when another process (like the CLI) is recording.
+    #expect(ScreenCapture.isSelfProcess(100, bundleID: ScreenCapture.appBundleID, selfPID: 200, selfBundleID: ScreenCapture.cliBundleID))
+    // Unbundled dev build (`swift run SnatchCam`) has no bundle id and matches by its own PID.
+    #expect(ScreenCapture.isSelfProcess(200, bundleID: nil, selfPID: 200, selfBundleID: nil))
+    // The CLI itself is never treated as Snatch Cam's UI app.
+    #expect(!ScreenCapture.isSelfProcess(200, bundleID: ScreenCapture.cliBundleID, selfPID: 200, selfBundleID: ScreenCapture.cliBundleID))
+    // Other apps are never excluded.
+    #expect(!ScreenCapture.isSelfProcess(300, bundleID: "com.apple.Safari", selfPID: 200, selfBundleID: ScreenCapture.appBundleID))
+}
+
+@Test func hideSelfPersistsAndRestartsMonitoringWhenChanged() async throws {
+    let (c, sessions, lib) = try recorder()
+    #expect(!lib.hideSelf)
+    try await c.startMonitoring()
+    #expect(sessions.all.count == 1 && sessions.all.last?.config.hideSelf == false)
+
+    // Turning hideSelf on reopens monitoring with the new filter.
+    try lib.setHideSelf(true)
+    #expect(lib.hideSelf)
+    try await c.startMonitoring()
+    #expect(sessions.all.count == 2 && sessions.all.last?.config.hideSelf == true)
+
+    // A take matching the monitor reuses it.
+    let started = try await c.start()
+    #expect(sessions.all.count == 2 && sessions.open.first?.config.hideSelf == true)
+    try await pastFrameZero(started)
+    _ = try await c.stop()
+
+    // An explicit per-take override does not reuse a monitor with the opposite setting.
+    try await c.startMonitoring()
+    #expect(sessions.all.count == 3 && sessions.open.first?.config.hideSelf == true)
+    let overridden = try await c.start(hideSelf: false)
+    #expect(sessions.all.count == 4 && sessions.open.first?.config.hideSelf == false)
+    try await pastFrameZero(overridden)
+    _ = try await c.stop()
+}

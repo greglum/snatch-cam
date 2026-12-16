@@ -10,8 +10,8 @@ public enum Preview {
     static let ci = CIContext()
 
     /// A display, an area of one or a window, via ScreenCaptureKit's screenshot API (works while a recording stream runs).
-    public static func screen(_ target: ScreenCapture.Target, maxSide: Int = 1280) async throws -> Data {
-        let (filter, part) = try await target.filter()
+    public static func screen(_ target: ScreenCapture.Target, maxSide: Int = 1280, excludeSelf: Bool = false) async throws -> Data {
+        let (filter, part) = try await target.filter(excludeSelf: excludeSelf)
         let cfg = SCStreamConfiguration()
         let size = part?.size ?? filter.contentRect.size
         let scale = min(1, Double(maxSide) / max(size.width, size.height, 1))

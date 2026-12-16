@@ -53,6 +53,8 @@ snatch — multi-source recorder
   snatch config language CODE|auto|default     language spoken in takes (auto: the provider detects it; default: this Mac's)
   snatch config activity on|no-titles|off      save windows, clicks and pointer with each take (no-titles: not the windows'
                                               titles); for one take: record --no-activity
+  snatch config hide-self on|off               leave Snatch Cam's own windows out of display and area recordings
+                                              (for one take: record --hide-self | --no-hide-self)
   snatch config custom-url URL|none            base URL of an OpenAI-compatible server (…/v1)
   snatch mcp [--standalone]                    MCP server on stdio (for Claude Code and other agents). Relays to the
                                               app when it is running; --standalone always runs its own recorder.
@@ -179,11 +181,15 @@ case "scene":
     if flag("--json") { printJSON(p.scene) } else { print("● \(p.name)"); print(describe(p.scene)) }
 
 case "record":
-    allow("record", flags: ["--status-json", "--json", "--no-post", "--force", "--no-activity"], options: ["--seconds", "--out", "--project"], scene: true)
+    allow("record", flags: ["--status-json", "--json", "--no-post", "--force", "--no-activity", "--hide-self", "--no-hide-self"], options: ["--seconds", "--out", "--project"], scene: true)
     let seconds = secondsOption()
     let statusJSON = flag("--status-json")
     let json = flag("--json")
     let noActivity = flag("--no-activity")
+    let hideSelfFlag = flag("--hide-self")
+    let noHideSelfFlag = flag("--no-hide-self")
+    if hideSelfFlag && noHideSelfFlag { fail("cannot pass both --hide-self and --no-hide-self") }
+    let hideSelfOverride: Bool? = hideSelfFlag ? true : noHideSelfFlag ? false : nil
     machineOutput = json || statusJSON
     // Before any device opens: a Ctrl-C or kill during the start then stops the take instead of abandoning it.
     StopSignals.install()
@@ -203,6 +209,7 @@ case "record":
         do { cfg = try scene.makeConfig(folder: dir, strict: true).0 } catch { fail("\(error)") }
         // No project, but the same switch: off means off for every take.
         cfg.activity = noActivity ? .off : (try? Library())?.activityMode ?? .on
+        cfg.hideSelf = hideSelfOverride ?? (try? Library())?.hideSelf ?? false
         say(describe(scene))
         if replacing != nil {
             // Replaced means replaced: a SCREEN 2.mov the new scene doesn't write would otherwise sit beside the new
@@ -230,7 +237,7 @@ case "record":
         let overridden = applySceneOptions(&scene)
         let controller = SnatchController(library: lib)
         let started: SnatchController.Started
-        do { started = try await controller.start(projectName: project.name, scene: overridden ? scene : nil, activity: noActivity ? .off : nil) } catch { fail("\(error)") }
+        do { started = try await controller.start(projectName: project.name, scene: overridden ? scene : nil, activity: noActivity ? .off : nil, hideSelf: hideSelfOverride) } catch { fail("\(error)") }
         say(describe(scene))
         for r in started.sources where r.tier != .exact || r.ambiguous {
             say("  ↳ \(r.role): stored \"\(r.stored)\" matched \"\(r.found ?? "?")\" by \(r.tier?.rawValue ?? "?")\(r.ambiguous ? " (AMBIGUOUS — more than one candidate)" : "")")
@@ -448,6 +455,7 @@ case "config":
         print("language:      \(settings.language ?? "default") → \(settings.languageCode ?? "detected by the provider")")
         if let u = settings.customBaseURL { print("custom URL:    \(u)") }
         print("activity:      \(lib.activityMode.rawValue)")
+        print("hide self:     \(lib.hideSelf ? "on" : "off")")
         for p in Providers.all {
             let key = !p.needsKey ? "no key needed" : Credentials.keyFromEnvironment(p.id) ? "key from \(p.envKey!)" : Credentials.hasKey(p.id) ? "key saved" : "no key"
             let models = [settings.transcriptionModel(p.id).map { "stt \($0)" }, settings.summaryModel(p.id).map { "summary \($0)" }].compactMap { $0 }
@@ -475,6 +483,11 @@ case "config":
         guard args.count == 2, let m = ActivityMode(rawValue: args[1]) else { fail("snatch config activity on|no-titles|off") }
         attempt { try lib.setActivityMode(m) }
         print("activity: \(m.rawValue)")
+    case "hide-self"?:
+        guard args.count == 2, ["on", "off"].contains(args[1]) else { fail("snatch config hide-self on|off") }
+        let on = args[1] == "on"
+        attempt { try lib.setHideSelf(on) }
+        print("hide self: \(on ? "on" : "off")")
     case "transcription"?, "summary"?:
         guard args.count >= 2 else { fail("snatch config \(args[0]) PROVIDER|auto") }
         let v = args[1] == "auto" ? nil : known(args[1])
@@ -501,7 +514,7 @@ case "config":
         do { settings.customBaseURL = args[1] == "none" ? nil : try TranscriptionSettings.validBaseURL(args[1]) } catch { fail("\(error)") }
         attempt { try lib.saveTranscriptionSettings(settings) }
         print("custom URL: \(settings.customBaseURL ?? "none")")
-    default: fail("snatch config [key|transcription|summary|model|language|custom-url] …")
+    default: fail("snatch config [key|transcription|summary|model|language|activity|hide-self|custom-url] …")
     }
 
 case "preview":
