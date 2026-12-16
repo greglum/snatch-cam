@@ -567,6 +567,8 @@ case "mcp":
     // If the app is running, relay to it (one engine, and the window shows what the agent does).
     // The endpoint must answer: a file left by a crashed app would send every request nowhere.
     allow("mcp", flags: ["--standalone"])
+    // A disconnected client must not kill the server mid-take before stdin EOF cleanup runs.
+    signal(SIGPIPE, SIG_IGN)
     if !flag("--standalone"), let e = await MCPEndpoint.reachable() {
         await MCPRelay.run(to: e)
     } else {

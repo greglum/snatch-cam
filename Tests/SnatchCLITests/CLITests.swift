@@ -59,6 +59,33 @@ private final class CLI {
     #expect(try snatch("no-such-command").status != 0)
 }
 
+@Test func mcpStandaloneExitsCleanlyOnBrokenStdoutPipe() throws {
+    let snatch = try CLI()
+    let p = Process()
+    let stdinPipe = Pipe(), stdoutPipe = Pipe()
+    let errFile = snatch.home.appendingPathComponent(".mcp-err")
+    FileManager.default.createFile(atPath: errFile.path, contents: nil)
+    p.executableURL = binary
+    p.arguments = ["mcp", "--standalone"]
+    p.currentDirectoryURL = snatch.home
+    p.environment = ProcessInfo.processInfo.environment.merging(["SNATCH_HOME": snatch.home.path, "SNATCH_NO_DEVICES": "1"]) { $1 }
+    p.standardInput = stdinPipe
+    p.standardOutput = stdoutPipe
+    p.standardError = try FileHandle(forWritingTo: errFile)
+    try p.run()
+    // Simulate a disconnected MCP client whose stdout reader closed before replies are written.
+    try stdoutPipe.fileHandleForReading.close()
+    let initReq = #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}"# + "\n"
+    try stdinPipe.fileHandleForWriting.write(contentsOf: Data(initReq.utf8))
+    try stdinPipe.fileHandleForWriting.close()
+    let deadline = Date().addingTimeInterval(15)
+    while p.isRunning, Date() < deadline { usleep(10_000) }
+    if p.isRunning { p.terminate(); Issue.record("snatch mcp --standalone did not exit") }
+    p.waitUntilExit()
+    #expect(p.terminationReason == .exit)
+    #expect(p.terminationStatus == 0)
+}
+
 @Test func recordRefusesAFolderThatHoldsATake() throws {
     let snatch = try CLI()
     let dir = snatch.home.appendingPathComponent("old")
