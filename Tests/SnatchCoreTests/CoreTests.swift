@@ -39,8 +39,8 @@ struct SeededRNG: RandomNumberGenerator {
     }
 }
 
-func floatBuffer(_ samples: [Float], pts: Double) -> CMSampleBuffer {
-    var asbd = AudioStreamBasicDescription(mSampleRate: 48_000, mFormatID: kAudioFormatLinearPCM, mFormatFlags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked,
+func floatBuffer(_ samples: [Float], pts: Double, rate: Double = 48_000) -> CMSampleBuffer {
+    var asbd = AudioStreamBasicDescription(mSampleRate: rate, mFormatID: kAudioFormatLinearPCM, mFormatFlags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked,
                                            mBytesPerPacket: 4, mFramesPerPacket: 1, mBytesPerFrame: 4, mChannelsPerFrame: 1, mBitsPerChannel: 32, mReserved: 0)
     var fmt: CMAudioFormatDescription?
     CMAudioFormatDescriptionCreate(allocator: nil, asbd: &asbd, layoutSize: 0, layout: nil, magicCookieSize: 0, magicCookie: nil, extensions: nil, formatDescriptionOut: &fmt)
@@ -49,7 +49,7 @@ func floatBuffer(_ samples: [Float], pts: Double) -> CMSampleBuffer {
     var block: CMBlockBuffer?
     CMBlockBufferCreateWithMemoryBlock(allocator: nil, memoryBlock: nil, blockLength: bytes, blockAllocator: nil, customBlockSource: nil, offsetToData: 0, dataLength: bytes, flags: kCMBlockBufferAssureMemoryNowFlag, blockBufferOut: &block)
     CMBlockBufferReplaceDataBytes(with: &s, blockBuffer: block!, offsetIntoDestination: 0, dataLength: bytes)
-    var timing = CMSampleTimingInfo(duration: CMTime(value: 1, timescale: 48_000), presentationTimeStamp: CMTime(seconds: pts, preferredTimescale: 1_000_000_000), decodeTimeStamp: .invalid)
+    var timing = CMSampleTimingInfo(duration: CMTime(value: 1, timescale: CMTimeScale(rate)), presentationTimeStamp: CMTime(seconds: pts, preferredTimescale: 1_000_000_000), decodeTimeStamp: .invalid)
     var size = 4
     var sb: CMSampleBuffer?
     CMSampleBufferCreate(allocator: nil, dataBuffer: block, dataReady: true, makeDataReadyCallback: nil, refcon: nil, formatDescription: fmt, sampleCount: s.count, sampleTimingEntryCount: 1, sampleTimingArray: &timing, sampleSizeEntryCount: 1, sampleSizeArray: &size, sampleBufferOut: &sb)
@@ -110,6 +110,21 @@ func int24Samples(_ sb: CMSampleBuffer) -> [Float] {
     #expect(dc.stats.discontinuities == 1)
     #expect(dc.stats.insertedFrames == 480)
     #expect(abs(produced - 200 * 480) < 40)  // timeline length preserved (minus resampler latency)
+}
+
+/// SNATCH-CAM-G: a mic was gone for over 2 s, and the take's report spoke of 0.6 s: long gaps were left out.
+@Test func aMicsReportCountsShortAndLongGaps() throws {
+    let dc = try DriftCorrector(sampleRate: 48_000, inputRate: 16_000, channels: 1)   // a Bluetooth headset's rate
+    for i in 0..<800 where i != 300 && !(500..<700).contains(i) {   // 10 ms, then 2 s
+        _ = dc.process(floatBuffer(Array(repeating: 0.1, count: 160), pts: 10 + Double(i) * 0.01, rate: 16_000))
+    }
+    #expect(dc.stats.problem(mic: "MIC") == "MIC: 2.01 s of sound was missing in 2 places (filled with silence)")
+    #expect(DriftStats().problem(mic: "MIC") == nil)
+    var repeated = DriftStats(); repeated.discontinuities = 1; repeated.droppedFrames = 480
+    #expect(repeated.problem(mic: "MIC") == "MIC: the device repeated some sound in 1 place (removed)")
+    // A take from before this was counted still opens.
+    let old = #"{"devicePPM":1,"correctionFrames":0,"maxJitterMs":0,"discontinuities":2,"insertedFrames":9,"droppedFrames":0,"skippedFrames":0}"#
+    #expect(try JSONDecoder().decode(DriftStats.self, from: Data(old.utf8)).missingSeconds == nil)
 }
 
 // MARK: - Library

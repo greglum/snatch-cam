@@ -560,11 +560,10 @@ public final class TakeSession: @unchecked Sendable {
             }
             if var d = r.driftCorrection, let b = base.drift[a.name] {
                 d.discontinuities -= b.discontinuities; d.insertedFrames -= b.insertedFrames; d.droppedFrames -= b.droppedFrames; d.skippedFrames -= b.skippedFrames
+                if let s = d.missingSeconds { d.missingSeconds = s - (b.missingSeconds ?? 0) }
                 r.driftCorrection = d
             }
-            if let d = r.driftCorrection, d.discontinuities > 0, isMic {
-                report.problems.append("\(a.name): \(d.discontinuities) discontinuities (\(d.insertedFrames) frames of silence inserted, \(d.droppedFrames) dropped)")
-            }
+            if isMic, let problem = r.driftCorrection?.problem(mic: a.name) { report.problems.append(problem) }
             // System audio runs all the time, so more than a moment missing from it means the tap is not working as it should.
             if let d = r.driftCorrection, !isMic, d.insertedFrames + d.skippedFrames > 4_800 {
                 report.problems.append(String(format: "%@: %.1f s of system audio was missing in %d places (filled with silence)", a.name, Double(d.insertedFrames + d.skippedFrames) / 48_000, d.discontinuities))
