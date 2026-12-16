@@ -391,13 +391,14 @@ final class AppModel {
     private func watchSleep() {
         let nc = NSWorkspace.shared.notificationCenter
         mountObservers.append(nc.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.sleptAt = Date() }
+            MainActor.assumeIsolated { self?.sleptAt = Date(); Telemetry.note("will sleep") }
         })
         mountObservers.append(nc.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 if let slept = self.sleptAt, let start = self.recordStart { self.recordStart = start.addingTimeInterval(Date().timeIntervalSince(slept)) }
                 self.sleptAt = nil
+                Telemetry.note("woke")
                 if self.recording { self.message = "The Mac slept during this take. Check the sources are still live, or stop and start again." }
                 Task { await self.restartMonitoring(force: true) }
             }

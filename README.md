@@ -272,7 +272,7 @@ The app reports usage statistics, crashes, app hangs, and every error shown in t
 open "dist/Snatch Cam.app" --args --sentry-test   # send a test error
 ```
 
-Before anything is sent, home-folder paths, volume and device names, the user and computer name and anything key-shaped are removed from the text; errors that are the app working as intended (a project name already taken, a missing key or permission) are not reported; network breadcrumbs are off. **Settings › Privacy › Send crash and error reports** switches them off.
+Before anything is sent, home-folder paths, volume and device names, the user and computer name and anything key-shaped are removed from the text; errors that are the app working as intended (a project name already taken, a missing key or permission) are not reported; network breadcrumbs are off. A report says whether the Mac slept or woke shortly before the error. **Settings › Privacy › Send crash and error reports** switches them off.
 
 **Usage statistics** (`Sources/SnatchCore/Usage.swift`) have their own switch there, and on the sheet shown at first launch; none are sent before that sheet is closed. They are Sentry metrics: `app.installed`, `app.updated`, `app.opened`, `take.*`, `transcription.*`, `import.finished`, `agent.call`, `feature.used` and `update.*`, plus Sentry sessions. An attribute can only be a number, a yes/no, or a word written in the source, so a project, device or file name cannot get in. Add an event with `library.usage.count("thing.happened")`, and keep [the privacy page](site/privacy.html) true. The `snatch` CLI sends nothing. Filter on `environment:production` to see real users: runs with `SNATCH_HOME` and source builds are `development`.
 

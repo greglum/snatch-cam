@@ -205,7 +205,12 @@ public final class DeviceCapture: NSObject, AVCaptureVideoDataOutputSampleBuffer
             let bus = String(decoding: [24, 16, 8, 0].map { UInt8(truncatingIfNeeded: code >> UInt32($0)) }.filter { (33...126).contains($0) }, as: UTF8.self)
             opened = "\(cs.width)×\(cs.height) at \(Int(cs.fps.rounded())) fps\(bus.isEmpty ? "" : ", \(bus)")"
         }
-        return Self.whySilent(failure: failure, connected: d.isConnected, suspended: d.isSuspended, inUse: d.isInUseByAnotherApplication, camera: opened)
+        return Self.whySilent(failure: failure, connected: d.isConnected, suspended: Self.switchedOff(suspended: d.isSuspended, transport: d.transportType, lidClosed: Lid.isClosed), inUse: d.isInUseByAnotherApplication, camera: opened)
+    }
+
+    /// `isSuspended` is about cameras; a built-in mic with the lid closed is as dead, but macOS doesn't say so.
+    static func switchedOff(suspended: Bool, transport: Int32, lidClosed: Bool) -> Bool {
+        suspended || (lidClosed && UInt32(bitPattern: transport) == kAudioDeviceTransportTypeBuiltIn)
     }
 
     /// `camera`: how it was opened; nil for a mic.
