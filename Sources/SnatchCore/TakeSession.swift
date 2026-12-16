@@ -192,16 +192,18 @@ public final class TakeSession: @unchecked Sendable {
     }
 
     private let monitor = HealthMonitor()
-    /// Serialises health readings: the monitor's baselines and `heardMics` are only touched while holding it.
+    /// Serialises health readings: the monitor's state is only touched while holding it.
     private let healthLock = NSLock()
     private var lastHealth: (at: Double, value: TakeHealth)?
     /// Every distinct warning raised during the take, kept for the report. Keyed, so a message whose number changes
     /// ("12 frames queued", "13 frames queued") is one entry, not one a second.
     private let seenWarnings = Locked<[(key: String, text: String)]>([])
-    /// Mics that have peaked above −40 dBFS during this take.
-    private var heardMics: Set<String> = []
 
-    public init(config: TakeConfig) { _config = config }
+    /// False in tests: the session goes through its whole life (opening, monitoring, a take) without any device.
+    private let opensDevices: Bool
+
+    public convenience init(config: TakeConfig) { self.init(config: config, opensDevices: true) }
+    init(config: TakeConfig, opensDevices: Bool) { _config = config; self.opensDevices = opensDevices }
 
     private func move(from: Set<Phase>, to: Phase) -> Bool {
         lock.withLock {
@@ -245,6 +247,7 @@ public final class TakeSession: @unchecked Sendable {
     }
 
     private func openCaptures(_ c: inout Captures, ntsc: inout Bool) async throws {
+        guard opensDevices else { return }
         let config = self.config
         if config.videos.contains(where: { $0.source.kind == .display }) { await PowerAssertion.wakeDisplays() }
 
@@ -391,7 +394,7 @@ public final class TakeSession: @unchecked Sendable {
                 return takeID
             }
             seenWarnings.mutate { $0 = [] }
-            healthLock.withLock { heardMics = []; monitor.reset(); lastHealth = nil; _ = computeHealth() }
+            healthLock.withLock { monitor.reset(); lastHealth = nil; _ = computeHealth() }
             snapshotBaseline()
 
             // 3. Route samples. Video goes to its movie; audio fans out to its WAV and to every movie that embeds it.
@@ -683,76 +686,44 @@ public final class TakeSession: @unchecked Sendable {
         let elapsed = origin.map { max(0, (now - $0.host).seconds) } ?? 0
         let dt = monitor.interval(now: now.seconds, notBefore: origin?.host.seconds)
         var h = TakeHealth(elapsedSeconds: elapsed)
-        let m = monitor
-        var warned: [(key: String, text: String)] = []
-        func warn(_ key: String, _ text: String) { warned.append((key, text)) }
+        var warned: [HealthMonitor.Warning] = []
         func silentFor(_ t: CMTime?) -> Double { t.map { (now - $0).seconds } ?? 0 }
-
-        func video(_ name: String, delivered: Int, writer: VideoFileWriter?, fps: Double, captureDropped: Int = 0) {
-            guard let writer else { return }
-            let ws = writer.stats
-            let v = TakeHealth.Video(
-                name: name,
-                deliveredFPS: Double(m.delta("\(name).delivered", delivered)) / dt,
-                writtenFPS: Double(m.delta("\(name).written", ws.framesWritten)) / dt,
-                encoderBacklog: writer.backlog,
-                encoderStalls: m.delta("\(name).stalls", ws.encoderStalls),
-                longestStallMs: ws.longestStallMs,
-                dropped: ws.framesDroppedAtWriter + captureDropped)
-            h.video.append(v)
-            if let why = ws.failure {
-                warn("\(name).writer", "\(name).mov has stopped being written (\(why)). Stop the take: nothing more of it is being saved.")
-            }
-            if m.sustained("\(name).backlog", Double(v.encoderBacklog) > fps / 2) {
-                warn("\(name).backlog", "\(name): encoder is falling behind (\(v.encoderBacklog) frames queued). Lower resolution, fps or bitrate.")
-            }
-            if m.delta("\(name).dropped", v.dropped) > 0 { warn("\(name).dropped", "\(name): \(v.dropped) frames dropped") }
+        func written(_ w: VideoFileWriter?) -> HealthMonitor.VideoReading.Writer? {
+            w.map { let s = $0.stats
+                return .init(framesWritten: s.framesWritten, backlog: $0.backlog, stalls: s.encoderStalls, longestStallMs: s.longestStallMs,
+                             dropped: s.framesDroppedAtWriter, failure: s.failure) }
         }
+
+        // What each source and file is doing now; HealthMonitor turns it into rates and warnings.
         for v in config.videos {
+            var r: HealthMonitor.VideoReading
             if let s = c.screens.first(where: { $0.name == v.name }) {
                 let st = s.capture.stats
-                video(v.name, delivered: st.framesDelivered, writer: w.video[v.name], fps: Double(v.fps))
-                if m.delta("\(v.name).pool", st.copyPoolExhausted) > 0 {
-                    warn("\(v.name).pool", "\(v.name): encoder stalled long enough to exhaust the frame buffer; motion may stutter")
-                }
-                // An idle screen sends nothing, so silence proves nothing; only the stream ending does.
-                if let why = s.capture.failure { warn("\(v.name).failed", "\(v.name): \(why). The picture is frozen from there.") }
+                r = .init(name: v.name, isScreen: true, fps: Double(v.fps), delivered: st.framesDelivered)
+                r.poolExhausted = st.copyPoolExhausted
+                r.captureFailure = s.capture.failure
             } else if let cam = c.cameras[v.name] {
                 let st = cam.cameraStats
-                video(v.name, delivered: st.framesDelivered, writer: w.video[v.name], fps: st.fps, captureDropped: st.framesDroppedByCapture)
-                let quiet = silentFor(cam.activity.lastVideoAt)
-                if let why = cam.failure { warn("\(v.name).failed", "\(v.name): \(why). No picture is being recorded.") }
-                else if quiet > 2 { warn("\(v.name).failed", "\(v.name): no picture from the camera for \(Int(quiet)) s. Unplugged, asleep or taken by another app?") }
-            }
-        }
-
-        func audio(_ name: String, levels: AudioLevels?, drift: DriftStats?, isMic: Bool) {
-            guard let levels else { return }
-            let a = TakeHealth.Audio(name: name, peakDBFS: levels.peakDBFS, clippedSamples: levels.clippedSamples,
-                                     devicePPM: drift?.devicePPM ?? 0, discontinuities: drift?.discontinuities ?? 0)
-            h.audio.append(a)
-            if a.clippedSamples > 0 { warn("\(name).clipping", "\(name): clipping. Turn the gain down.") }
-            if let why = w.wavs[name]?.failure { warn("\(name).writer", "\(name).wav has stopped being written (\(why)). Stop the take: nothing more of it is being saved.") }
-            guard isMic else { return }
-            if let d = drift, m.delta("\(name).disc", d.discontinuities) > 0 {
-                warn("\(name).dropout", "\(name): audio dropped out (device glitch); the gap was filled with silence")
-            }
-            // Quiet stretches are normal; a mic that hasn't picked up anything voice-loud 10 s into the take is not.
-            if (a.peakDBFS.max() ?? -120) > -40 { heardMics.insert(name) }
-            if origin != nil, !heardMics.contains(name), h.elapsedSeconds >= 10 {
-                warn("\(name).unheard", "\(name): hasn't heard anything since the take started. Wrong mic, muted, or gain down?")
-            }
+                r = .init(name: v.name, isScreen: false, fps: st.fps, delivered: st.framesDelivered)
+                r.captureDropped = st.framesDroppedByCapture
+                r.captureFailure = cam.failure
+                r.quietSeconds = silentFor(cam.activity.lastVideoAt)
+            } else { continue }
+            r.writer = written(w.video[v.name])
+            if let reading = monitor.video(r, dt: dt, warn: &warned) { h.video.append(reading) }
         }
         for a in config.audios {
+            var r: HealthMonitor.AudioReading
             if let mic = c.mics[a.name] {
-                audio(a.name, levels: mic.takeMicLevels(), drift: mic.micDrift, isMic: true)
-                let quiet = silentFor(mic.activity.lastAudioAt)
-                if let why = mic.failure { warn("\(a.name).failed", "\(a.name): \(why). No sound is being recorded from it.") }
-                else if quiet > 2 { warn("\(a.name).failed", "\(a.name): no sound from the mic for \(Int(quiet)) s. Unplugged or taken by another app?") }
+                r = .init(name: a.name, isMic: true, levels: mic.takeMicLevels(), drift: mic.micDrift)
+                r.captureFailure = mic.failure
+                r.quietSeconds = silentFor(mic.activity.lastAudioAt)
             } else if let t = c.tap, t.name == a.name {
-                audio(a.name, levels: t.tap.takeLevels(), drift: nil, isMic: false)
-                if let why = t.tap.failure { warn("\(a.name).failed", "\(a.name): \(why)") }
-            }
+                r = .init(name: a.name, isMic: false, levels: t.tap.takeLevels(), drift: nil)
+                r.captureFailure = t.tap.failure
+            } else { continue }
+            r.writerFailure = w.wavs[a.name]?.failure
+            if let reading = monitor.audio(r, takeSeconds: origin == nil ? nil : elapsed, warn: &warned) { h.audio.append(reading) }
         }
 
         let estimate = Double(config.videos.map(\.bitrate).reduce(0, +)) / 8 + Double(config.audios.count + config.videos.map(\.audio.count).reduce(0, +)) * 48_000 * 2 * 3
@@ -764,7 +735,7 @@ public final class TakeSession: @unchecked Sendable {
         if let free = h.diskFreeBytes, h.dataRateMBps > 0 {
             let minutes = Double(free) / (h.dataRateMBps * 1_000_000) / 60
             h.diskMinutesLeft = minutes
-            if minutes < 15 { warn("disk", "Disk: only \(Int(minutes)) minutes of recording left") }
+            if minutes < 15 { warned.append(("disk", "Disk: only \(Int(minutes)) minutes of recording left")) }
         }
         h.warnings = warned.map(\.text)
         // Only what happens during the take belongs in its report: not monitoring, not the countdown.

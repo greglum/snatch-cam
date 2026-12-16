@@ -24,7 +24,9 @@ open "dist/Snatch Cam.app"        # first record asks for camera, mic, screen + 
 
 **Main window:**
 - Sources are listed on the left. Click the circle to arm one. Right-click an input to hide it; "+ N hidden" under a group shows them again. Hover an armed source and click **⋯** for its settings: name, codec, bitrate, fps, size, bit depth.
+- Hover a display in the list to see a red outline around that monitor (not while recording, so it is never in a take).
 - Previews are live before you record. Record reuses the open devices, so a take starts in under a second. The camera tile has overlays: thirds, centre, title safe, and 16:9 or 9:16 crop frames (the outside is dimmed).
+- The eye in the header turns monitoring off: with nothing recording, every camera, mic and screen is closed and macOS's "in use" indicators go out, so the app can stay open all day. The eye on a tile does the same for that one source. Record still works: it opens the devices first, so that take starts a moment later, and closes them afterwards. The header setting is kept between launches.
 - A mic stays "not heard yet" until something reaches it at voice level (above −40 dBFS); after that, silence never triggers a warning. Its row says "Not heard yet: say something". If a take is 10 s in and the mic still hasn't heard anything (the wrong mic, or muted), a red banner says so.
 - The footer has labelled meters, Record, a timer, the size of 10 minutes with the current outputs (hover for each file, and time left on the disk), and health. While recording it shows the disk time left at the real data rate.
 
@@ -39,7 +41,7 @@ open "dist/Snatch Cam.app"        # first record asks for camera, mic, screen + 
 | (⌘P) “New project … in…” | Create the project in a folder you pick; Settings › Recording sets the default folder |
 | ⌘1–⌘9 | Switch to project tab 1–9 |
 | ⌘T | Show / hide the Takes drawer (pop it out into its own window from its header) |
-| ⌘\\ | Hide all previews |
+| ⌘\\ | Turn monitoring off / on (while recording: hide / show the previews) |
 
 **Takes:**
 - Filter by good, bad or unrated.
@@ -48,7 +50,7 @@ open "dist/Snatch Cam.app"        # first record asks for camera, mic, screen + 
 - Read the summary and transcript; click a paragraph to seek.
 - G / B rate the selected take. Trash moves it to the macOS Trash.
 
-**Menu bar:** shows the elapsed time while recording, with Stop, Stop as Bad, Marker, project switching and Takes.
+**Menu bar:** a camera when idle (crossed out when monitoring is off), a red dot and the elapsed time while recording. Its menu has Record, Stop, Stop as Bad, Marker, Monitoring, project switching and Takes. The Dock icon gets a red dot while recording too.
 
 The app also hosts the MCP server (the plug icon in the header). `snatch mcp` relays to it whenever the app is running, so an agent and the window share one engine. A take an agent starts shows up live in the window.
 

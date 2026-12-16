@@ -22,14 +22,24 @@ public final class SnatchController: @unchecked Sendable {
     private var monitorTail: Task<Void, Never>?
     private var monitorRequest = 0
     private var monitorForce = false
+    /// Someone asked for monitoring and has not turned it off since. While false, nothing keeps a device open between
+    /// takes: the captures of a take that failed to start are closed, not kept for previews.
+    private var monitorWanted = false
+    /// Outputs left closed while monitoring (see `startMonitoring`).
+    private var monitorExcluded: Set<String> = []
+    private let makeSession: @Sendable (TakeConfig) -> TakeSession
     private var sleepWatcher: SleepWatcher?
     private let lock = NSLock()
 
     /// Post-take work. Its queue is what `processInBackground` feeds; `pipeline.cancel(folder:)` stops a take.
     public let pipeline: PostTakePipeline
 
-    public init(library: Library) {
+    public convenience init(library: Library) { self.init(library: library, makeSession: { TakeSession(config: $0) }) }
+
+    /// `makeSession`: tests pass sessions that open no devices.
+    init(library: Library, makeSession: @escaping @Sendable (TakeConfig) -> TakeSession) {
         self.library = library
+        self.makeSession = makeSession
         pipeline = PostTakePipeline(library: library)
         // A forced sleep mid-take (lid closed, Apple menu › Sleep) is marked in the take, in the app and the CLI alike.
         sleepWatcher = SleepWatcher { [weak self] e in self?.lock.withLock { self?.session }?.noteSleep(waking: e == .didWake) }
@@ -137,7 +147,7 @@ public final class SnatchController: @unchecked Sendable {
                 await m.session.stopCaptures()
                 return nil
             }
-            let s = reused ?? TakeSession(config: config)
+            let s = reused ?? makeSession(config)
             do {
                 if reused == nil { try await s.startCaptures() }
                 // Published only now: the ticker reads frames and meters from it, and they exist.
@@ -145,9 +155,11 @@ public final class SnatchController: @unchecked Sendable {
                 try await s.beginTake(folder: folder, lead: lead)
             } catch {
                 // The take is off; the captures need not be. Healthy ones go back to monitoring (previews stay up),
-                // anything else is closed: never a camera left open with nothing holding it.
+                // anything else is closed: never a camera left open with nothing holding it, or one that monitoring
+                // was told to leave closed.
                 _ = try? await serialized { [self] in
-                    if s.capturing, s.staleSources().isEmpty, lock.withLock({ monitor == nil }) {
+                    let keep = lock.withLock { monitor == nil && monitorWanted && (reused != nil || monitorExcluded.isEmpty) }
+                    if keep, s.capturing, s.staleSources().isEmpty {
                         lock.withLock { session = nil; monitor = (s, key, project.id) }
                     } else {
                         lock.withLock { session = nil }
@@ -226,10 +238,13 @@ public final class SnatchController: @unchecked Sendable {
     /// Opens the current project's sources without recording, for previews and meters. Replaces any previous
     /// monitor whose scene or devices differ; `force` reopens even when they match (after the Mac wakes).
     /// Not needed for recording; it only makes Record instant and shows what will be recorded.
+    /// `excluding`: keys of outputs whose devices stay closed (their previews are off). Record still records them; it
+    /// then opens the devices itself.
     /// Calls may overlap freely: they run one at a time, and only the newest does the work.
-    public func startMonitoring(force: Bool = false) async throws {
+    public func startMonitoring(excluding: Set<String> = [], force: Bool = false) async throws {
         let request = lock.withLock { () -> Int in
             monitorRequest += 1
+            monitorWanted = true; monitorExcluded = excluding
             if force { monitorForce = true }
             return monitorRequest
         }
@@ -240,19 +255,24 @@ public final class SnatchController: @unchecked Sendable {
                 defer { monitorForce = false }
                 return monitorForce
             }) else { return }
-            guard let project = try library.currentProject(), !project.scene.isEmpty else { await dropMonitor(); return }
-            let (config, _) = try project.scene.makeConfig(folder: project.takesFolder)
-            let key = Self.monitorKey(project.scene, config)
+            guard let project = try library.currentProject() else { await dropMonitor(); return }
+            let scene = project.scene.removing(excluding)
+            guard !scene.isEmpty else { await dropMonitor(); return }
+            let (config, _) = try scene.makeConfig(folder: project.takesFolder)
+            let key = Self.monitorKey(scene, config)
             if !force, let m = lock.withLock({ monitor }), m.key == key, m.project == project.id, m.session.staleSources().isEmpty { return }
             await dropMonitor()
-            let s = TakeSession(config: config)
+            let s = makeSession(config)
             try await s.startCaptures()
             // A take that began meanwhile is queued behind this and takes these captures over (or closes them).
             lock.withLock { monitor = (s, key, project.id) }
         }
     }
 
+    /// Closes every device that monitoring holds (camera light, screen and mic indicators go off) and keeps them closed
+    /// between takes until `startMonitoring` is called again. A running take is not touched.
     public func stopMonitoring() async {
+        lock.withLock { monitorWanted = false }
         _ = try? await serialized { [self] in await dropMonitor() }
     }
 

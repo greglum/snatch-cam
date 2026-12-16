@@ -26,6 +26,9 @@ let package = Package(
         // The macOS app (SwiftUI). scripts/build-app.sh wraps the binary into "Snatch Cam.app".
         .executableTarget(name: "SnatchCam", dependencies: ["SnatchCore", .product(name: "Sentry", package: "sentry-cocoa")]),
         .testTarget(name: "SnatchCoreTests", dependencies: ["SnatchCore"]),
+        // Runs the built `snatch` as its users do: arguments in, output and exit status out.
+        .testTarget(name: "SnatchCLITests", dependencies: ["snatch"]),
+        .testTarget(name: "SnatchCamTests", dependencies: ["SnatchCam", "SnatchCore"]),
     ],
     swiftLanguageModes: [.v5]
 )

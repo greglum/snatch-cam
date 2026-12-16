@@ -40,13 +40,19 @@ public final class Library: @unchecked Sendable {
 
     /// `home` holds the database (default ~/Library/Application Support/Snatch Cam); `root` holds projects
     /// (default ~/Movies/Snatch Cam). SNATCH_HOME overrides both, for tests.
-    public init(home: URL? = nil, root: URL? = nil) throws {
+    public convenience init() throws { try self.init(homeFolder: nil, rootFolder: nil) }
+
+    /// A library somewhere else. Both folders or neither: with only one given, the other would quietly be the user's
+    /// own (a test that named only `root` wrote to the real database).
+    public convenience init(home: URL, root: URL) throws { try self.init(homeFolder: home, rootFolder: root) }
+
+    private init(homeFolder: URL?, rootFolder: URL?) throws {
         let env = ProcessInfo.processInfo.environment["SNATCH_HOME"].map { URL(fileURLWithPath: $0) }
         let fm = FileManager.default
         let defaultHome = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Snatch Cam")
         let defaultRoot = fm.urls(for: .moviesDirectory, in: .userDomainMask)[0].appendingPathComponent("Snatch Cam")
-        let home = home ?? env ?? defaultHome
-        self.root = root ?? env?.appendingPathComponent("Projects") ?? defaultRoot
+        let home = homeFolder ?? env ?? defaultHome
+        self.root = rootFolder ?? env?.appendingPathComponent("Projects") ?? defaultRoot
         let legacy = home == defaultHome && self.root == defaultRoot
         if legacy { Self.moveLegacyFolders(home: home, root: self.root) }
         db = try Database(path: home.appendingPathComponent("snatch.sqlite").path)
