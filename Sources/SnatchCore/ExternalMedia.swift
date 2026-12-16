@@ -171,8 +171,22 @@ public enum ExternalMedia {
     public static func importClip(_ s: Suggestion, card: Card, project: Project, library: Library,
                                   progress: (@Sendable (Double) -> Void)? = nil) async throws -> URL {
         let shot: ExternalSync.ShotType
-        if let chosen = s.shot { shot = chosen } else { shot = await ExternalSync.classify(s.clip, matchedTake: s.take != nil) }
+        if let chosen = s.shot { shot = chosen } else {
+            // Only a guess (macOS's face detection can be slow to answer when the Mac is busy): the copy doesn't wait long for it.
+            let clip = s.clip, matched = s.take != nil
+            shot = await answer(within: 5, else: matched ? .angle : .broll) { await ExternalSync.classify(clip, matchedTake: matched) }
+        }
         return try await importClip(s, shot: shot, card: card, project: project, library: library, progress: progress)
+    }
+
+    /// What `work` returns, or `fallback` when that takes longer than `seconds` (`work` is then left to finish unheard).
+    static func answer<T: Sendable>(within seconds: Double, else fallback: T, _ work: @escaping @Sendable () async -> T) async -> T {
+        let (answers, first) = AsyncStream<T>.makeStream()
+        let working = Task { first.yield(await work()) }
+        let waiting = Task { try? await Task.sleep(for: .seconds(seconds)); first.yield(fallback) }
+        defer { working.cancel(); waiting.cancel() }
+        for await a in answers { return a }
+        return fallback
     }
 
     /// Copies into `…/external/<camera>/<shot>/`; for a take, then lines the clip up by sound.

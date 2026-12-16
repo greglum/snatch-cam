@@ -31,8 +31,8 @@ struct CardBanner: View {
             Image(systemName: "sdcard").foregroundStyle(Theme.blue)
             Text(cameras).font(Theme.ui(12, .medium))
             if let c {
-                Text(c.matched == 0 ? "\(c.fresh) clips not imported · none match a take in this project"
-                                    : "\(c.matched) clip\(c.matched == 1 ? "" : "s") match takes · \(c.fresh) not imported")
+                Text(c.matched == 0 ? "\(c.fresh) clip\(c.fresh == 1 ? "" : "s") not imported · \(c.fresh == 1 ? "doesn't match" : "none match") a take in this project"
+                                    : "\(c.matched) clip\(c.matched == 1 ? " matches a take" : "s match takes") · \(c.fresh) not imported")
                     .font(Theme.ui(12)).foregroundStyle(Theme.muted)
             }
             Spacer()
