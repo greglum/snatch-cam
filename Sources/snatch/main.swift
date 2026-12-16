@@ -201,7 +201,8 @@ case "record":
         guard !scene.isEmpty else { fail("choose at least one source") }
         var cfg: TakeConfig
         do { cfg = try scene.makeConfig(folder: dir, strict: true).0 } catch { fail("\(error)") }
-        if noActivity { cfg.activity = .off }
+        // No project, but the same switch: off means off for every take.
+        cfg.activity = noActivity ? .off : (try? Library())?.activityMode ?? .on
         say(describe(scene))
         if replacing != nil {
             // Replaced means replaced: a SCREEN 2.mov the new scene doesn't write would otherwise sit beside the new

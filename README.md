@@ -7,246 +7,35 @@ A multi-source video recorder for macOS, for people who make videos and can't af
 [![Watch the 51-second walkthrough of Snatch Cam](assets/walkthrough.jpg)](https://snatch.camera/walkthrough.mp4)
 
 - Record any number of displays, windows, areas of a screen, cameras, microphones and system audio at once. Each source goes to its own file, all on one clock, with a shared timecode.
-- Choose which audio is embedded in which movie. Every mic also gets its own WAV.
-- Files are playable at every moment, even after a crash or power cut (fragmented MOV). Audio drift is corrected onto the host clock.
-- Projects and takes with ratings and markers; transcripts and summaries (ten providers, see below, or Apple on-device); search by what was said.
+- Files are playable at every moment, even after a crash or power cut.
+- Projects and takes, with ratings, transcripts, titles and search by what was said.
 - Saves what was on the screen with each take: focused window, clicks, scrolling and pointer, for an editor or an agent to crop and zoom by.
-- Scriptable: the `snatch` CLI and an MCP server cover recording, takes, scenes, transcription and search. A few things are in one place only: markers are in the app and MCP (`add_marker`), camera-card import in the app and CLI (`snatch import`), and the projects folder in the app.
+- Scriptable: the `snatch` CLI and an MCP server for agents.
 - Built for editing in DaVinci Resolve.
 
-**[Download it](https://snatch.camera/)**: it updates itself after that.
+**[Download it](https://snatch.camera/)**: it updates itself after that. Requires macOS 26 or later, on Apple silicon or Intel. Releases are signed and notarized by Apple; [what changed](CHANGELOG.md) in each.
 
-Requires macOS 26 or later, on Apple silicon or Intel. Releases are signed and notarized by Apple; [what changed](CHANGELOG.md) in each.
+**[Read the docs](https://snatch.camera/docs/)** (or [`docs/`](docs/) here) to learn how to use it: [getting started](https://snatch.camera/docs/getting-started.html), [sources](https://snatch.camera/docs/sources.html), [takes](https://snatch.camera/docs/takes.html), [screen activity](https://snatch.camera/docs/activity.html), [transcripts](https://snatch.camera/docs/transcripts.html), [importing footage](https://snatch.camera/docs/importing.html), [editing the files](https://snatch.camera/docs/editing.html), [the `snatch` command](https://snatch.camera/docs/cli.html), [agents (MCP)](https://snatch.camera/docs/agents.html) and [troubleshooting](https://snatch.camera/docs/troubleshooting.html).
+
+The rest of this file is for working on Snatch Cam itself.
+
+## Building
 
 The repo has the engine (`SnatchCore`), the `snatch` CLI and MCP server, and the SwiftUI app (`SnatchCam`).
 
-## The app
-
 ```sh
-scripts/build-app.sh            # → dist/Snatch Cam.app (release; signed with your Apple Development or Developer ID identity, else ad hoc)
-open "dist/Snatch Cam.app"        # first record asks for camera, mic, screen + system audio permission
+scripts/build-app.sh            # → dist/Snatch Cam.app (release; signed with your Developer ID if you have one, else Apple Development, else ad hoc)
+open "dist/Snatch Cam.app"        # opens the Permissions sheet the first time
 ```
 
-**Main window:**
-- Sources are listed on the left. Click the circle to arm one. Right-click an input to hide it; "+ N hidden" under a group shows them again. Hover an armed source and click **⋯** for its settings: name, codec, bitrate, fps, size, bit depth.
-- **+ Area or window** dims the screens: click a window to record only that, or drag over an area (⇧ for 16:9). Its arrow lists the windows by name.
-- Hover a display, area or window in the list to see a red outline around it (not while recording, so it is never in a take).
-- Previews are live before you record. Record reuses the open devices, so a take starts in under a second. The camera tile has overlays: thirds, centre, title safe, and 16:9 or 9:16 crop frames (the outside is dimmed).
-- The eye in the header turns monitoring off: with nothing recording, every camera, mic and screen is closed and macOS's "in use" indicators go out, so the app can stay open all day. The eye on a tile does the same for that one source. Record still works: it opens the devices first, so that take starts a moment later, and closes them afterwards. The header setting is kept between launches.
-- A mic stays "not heard yet" until something reaches it at voice level (above −40 dBFS); after that, silence never triggers a warning. Its row says "Not heard yet: say something". If a take is 10 s in and the mic still hasn't heard anything (the wrong mic, or muted), a red banner says so.
-- The footer has labelled meters, Record, a timer, the size of 10 minutes with the current outputs (hover for each file, and time left on the disk), and health. While recording it shows the disk time left at the real data rate.
-
-**Shortcuts:**
-
-| Shortcut | Action |
-|---|---|
-| ⌥⌘R | Record / stop (works system-wide) |
-| ⌥⌘B | Stop and mark the take bad (it is not sent for transcription) |
-| ⌥⌘M | Add a marker |
-| ⌘P | Open a project in a new tab (type to filter; Return creates a new project) |
-| (⌘P) “New project … in…” | Create the project in a folder you pick; Settings › Recording sets the default folder |
-| ⌘1–⌘9 | Switch to project tab 1–9 |
-| ⌘T | Show / hide the Takes drawer (pop it out into its own window from its header) |
-| ⌘\\ | Turn monitoring off / on (while recording: hide / show the previews) |
-
-**Takes:**
-- Filter by good, bad or unrated.
-- Search what was said.
-- Play the take and switch angles without losing your position.
-- Read the summary and transcript; click a paragraph to seek.
-- G / B rate the selected take. Trash moves it to the macOS Trash.
-
-**Menu bar:** a camera when idle (crossed out when monitoring is off), a red dot and the elapsed time while recording. Its menu has Record, Stop, Stop as Bad, Marker, Monitoring, project switching and Takes. The Dock icon gets a red dot while recording too.
-
-The app also hosts the MCP server (the plug icon in the header). `snatch mcp` relays to it whenever the app is running, so an agent and the window share one engine. A take an agent starts shows up live in the window.
-
-`"Snatch Cam.app/Contents/MacOS/SnatchCam" --snapshot out.png [--takes | --settings] [--record N]` renders the real window, with live previews, to a PNG. Use it for headless UI checks.
-
-## CLI
+The app bundle also holds the CLI, at `Snatch Cam.app/Contents/MacOS/snatch`. To build only the CLI:
 
 ```sh
 swift build -c release          # use release for real recordings (debug uses ~2× the CPU)
 .build/release/snatch permissions --request   # once; grants go to the terminal app running it
 ```
 
-The examples below write `snatch`: nothing installs it on your `PATH`, so either use `.build/release/snatch` or link it
-once, e.g. `ln -s "$PWD/.build/release/snatch" /usr/local/bin/snatch`.
-
-## Everyday use
-
-```sh
-snatch project new "Course Intro"                       # ~/Movies/Snatch Cam/Course Intro, becomes current
-snatch scene set --display RD280U --camera "CAP 4K" --mic Volt --system
-snatch record                                           # Ctrl-C to stop; live status line while recording
-snatch takes                                            # ✓ good  ✗ bad  · unrated
-snatch take rate 3 good --note "use this intro"
-snatch take trash 2                                     # moves to the macOS Trash
-snatch search '"screen capture"'                        # what you said, across all takes
-snatch project use pod                                  # switch by unique prefix
-```
-
-Every take is a folder: `takes/007 2026-12-08 14.22.10/` holding one file per armed source:
-- **`SCREEN.mov`**, **`SCREEN 2.mov`**…: one per display, HEVC 10-bit (8-bit on Intel, where the encoder can't keep up with 10).
-- **`AREA.mov`**, **`SAFARI.mov`**…: one per area, and one per window, named after its app.
-- **`TALKING HEAD.mov`**, **`CAMERA 2.mov`**…: one per camera.
-- **`MIC.wav`**, **`MIC 2.wav`**…, **`SYSTEM.wav`**: 24-bit Broadcast WAV, always written.
-- **`take.json`**: sources, device fingerprints, health report, rating.
-- **`transcript.json/.srt/.txt`** and **`summary.md`**.
-- **`activity.jsonl`** and **`pointer.csv`**: what was on the recorded screens (below).
-
-All files start at the same instant and carry the same start timecode, so Resolve can sync them by timecode.
-
-### What was on the screen, for editors and agents
-
-With each take of a screen, Snatch Cam saves which window was focused and where, what else was visible, clicks, drags, when something scrolled, and the pointer. An editor, or an agent editing for you, can crop and zoom from that instead of studying frames. Positions are pixels of the movie itself.
-
-```sh
-snatch activity 7 --from 0:40 --to 1:10 --transcript     # short lines for that part, with what was said
-snatch skill install                                     # teaches agents to use it (~/.claude/skills)
-snatch config activity on|no-titles|off                  # or Settings › Screen activity; --no-activity for one take
-```
-
-- `activity.jsonl` has one event per line, `pointer.csv` up to 60 positions a second. Agents should ask for a part (`snatch activity`, or `get_activity` over MCP), not read the files.
-- It stays in the take's folder. Windows that no movie shows are left out, and what you type is never recorded.
-- Not recorded: what is inside a window, notifications and menus, and which way a scroll went.
-
-### Several of a kind, and which audio goes in which movie
-
-Arm as many displays, cameras and mics as you like; each becomes its own file. Rename an output in its ⋯ settings.
-
-Each movie can also carry audio tracks, in sync with its picture, so it plays and edits on its own. By default every
-movie gets every audio source. Under each armed display or camera in the sidebar is a row of audio toggles (lit = in
-that movie); the ⋯ settings have the same as checkboxes, and each tile shows "♪ MIC + SYSTEM" or "no audio".
-
-```sh
-snatch scene set --display "RD280U,RD320UA" --camera "CAP 4K" --mic Volt --system
-snatch scene set --audio-in "SCREEN=MIC" --audio-in "SCREEN 2=" --audio-in "TALKING HEAD=MIC,SYSTEM"
-```
-
-MCP: `update_scene` with `"display": ["RD280U", "RD320UA"]` and `"audio_in_video": {"SCREEN 2": []}`.
-
-### Windows and areas
-
-```sh
-snatch sources                                             # also lists the open windows
-snatch scene set --window "Safari,Terminal"                # by app or title, each to its own file
-snatch scene set --area "1920x1080+200+100"                # WIDTHxHEIGHT+X+Y, in pixels of the main display
-snatch scene set --area "RD280U@1280x720+0+0,RD280U@1280x720+1280+0"
-```
-
-A window is recorded by itself: move it, or cover it with others, and the picture stays the same. The movie keeps the size the
-window had when the take started; resize it during the take and it is scaled to fit. After its app was closed, it is
-found again by title, or if it is the app's only window. A minimised window sends no picture.
-
-An area is a fixed part of one display, whatever is there. One display can have several, next to a recording of the whole.
-
-MCP: `update_scene` with `"window": ["Safari"]` and `"area": ["1920x1080+200+100"]`.
-
-**Encoder limit.** The footer's chip icon shows the estimated video encoder load. On the M1 Max, two
-3840-wide screens with a 4K camera is too much (frames queue up and motion stutters); one screen at 3840 plus one at
-2560 plus the 4K camera ran clean (≈93%). A display added past the limit starts at 2560. ProRes screens use separate
-engines and always keep up; at 3840×2160 30 fps expect about 80 GB/h each for ProRes Proxy and 185 GB/h for ProRes LT (the app's own estimate, from Apple's published ProRes rates).
-
-Defaults:
-- **Screen:** 30 fps, scaled so its long edge is ≤ 3840 (a portrait display is limited by its height) (`--screen-size native` for full 5K, which may stutter on M1 Max alongside a 4K camera).
-- **Camera:** HEVC 45 Mb/s.
-- **Audio:** 48 kHz 24-bit.
-
-## Transcripts and summaries
-
-After each take (`--no-post` to skip), the mic is transcribed with word-level timings, and a short title (3–7 words) is written to `summary.md` and shown in the take list.
-
-Choose the services in **Settings (⌘,)**, with `snatch config`, or over MCP (`update_transcription_settings`):
-
-| Provider | Transcription | Titles | Notes |
-|---|---|---|---|
-| Apple (on-device) | ✓ | ✓ (Apple Intelligence) | No key, nothing leaves the Mac |
-| xAI (Grok) | ✓ | ✓ | |
-| OpenAI | ✓ `whisper-1` | ✓ | 10-minute chunks (25 MB limit) |
-| Groq | ✓ `whisper-large-v3-turbo` | ✓ | |
-| Deepgram | ✓ `nova-3` | | |
-| AssemblyAI | ✓ `universal` | | |
-| ElevenLabs Scribe | ✓ | | |
-| Google Cloud Speech | ✓ `latest_long` | | API key with Speech-to-Text enabled; 4-minute chunks |
-| Anthropic (Claude) | | ✓ | |
-| Custom | ✓ | ✓ | Any OpenAI-compatible base URL (self-hosted Whisper, proxies) |
-
-- **Automatic** (the default) uses the first provider with a key, else Apple on-device.
-- Keys live in the login Keychain, one item per provider, readable by the app and the CLI (a key saved by a `snatch` built somewhere else, such as `.build/release/snatch`, can make the bundled app ask for Keychain access once). A key saved or removed by one is seen by the other without a relaunch. Environment variables override them (`XAI_API_KEY`, `OPENAI_API_KEY`, `DEEPGRAM_API_KEY`, …).
-- Every model can be overridden per provider.
-- **Language:** this Mac's language by default; pick another, or "Detect automatically", in Settings › Transcription (`snatch config language fr|auto|default`).
-- Uploads are streamed from disk, and a rate limit, server error or dropped connection is retried three times before a take fails.
-
-```sh
-snatch config                                   # what's chosen, which keys are set
-snatch config key deepgram --stdin              # asks for the key (or pipe it in: pbpaste | snatch config key deepgram --stdin); --clear removes it
-snatch config transcription deepgram            # or auto
-snatch config summary anthropic
-snatch config model openai gpt-4o-transcribe    # --summary for the summary model
-snatch config custom-url http://localhost:8000/v1
-snatch transcribe 7                             # re-run one take (--provider ID)
-snatch transcribe --missing                     # every take without a transcript (--all for every take)
-```
-
-In the app:
-- Above the take list: **Transcribe N takes without a transcript**, and **Re-transcribe N with <provider>** after you add a key or switch provider.
-- Takes shows each take's transcription status: queued, transcribing, done (by which provider), no speech, failed, or interrupted.
-- **Transcribe / Re-transcribe** is in the side panel and the right-click menu. Takes without a transcript can be queued in one click.
-- Takes run one at a time. Takes cut off by quitting are marked *interrupted*, with Retry.
-
-### Takes inside a take
-
-A recording often holds several attempts. After the title, the transcript is split into segments:
-- **Good:** the last clean attempt at a line.
-- **Earlier attempt / flub:** false starts and broken endings.
-- **Chatter:** setup talk, "let me do that again".
-- **No dialogue:** long silences.
-
-The title provider does this from the word timings. Without a model, a heuristic uses pauses, repeated openings and restart phrases. Nothing is cut: `segments.json` sits next to the files.
-
-In Takes:
-- A filmstrip of frames from the take sits under the player (24 thumbnails, about half a second to make); click to jump.
-- ⊞ plays all angles at once: the selected one has sound and controls, the others follow it (click one to hear it).
-- A colored strip under the player shows the segments: green, amber, grey, and faint for no dialogue. Hover for the label; click to jump.
-- `[` / `]` step between segments, and `⇧]` jumps to the next good one.
-- Editor keys: ←/→ one frame, ⇧←/⇧→ one second, J/K/L reverse, pause and forward (press again for faster).
-- The side panel lists them.
-
-`snatch segments N [--redo]` prints them; MCP has `segment_take`, and `get_transcript` includes them.
-
-## Footage from other cameras (Insta360 and other cards)
-
-Plug in a camera or its card. A banner names the camera (an Insta360 card says which model) and how many clips match takes in this project. **Review…** opens the import sheet:
-- Clips recorded during a take are pre-checked. They are copied into the take (`external/<camera>/`) and become another angle in Takes, lined up by the clips' clocks.
-- Other new clips are grouped by day. If checked, they go into `<project>/external/<camera>/`.
-- Every clip shows a thumbnail (from the camera's proxy). Select one and press **Space** to preview it in Quick Look.
-- Each clip's type (**talking head**, **second angle** or **b-roll**) is guessed from faces in a few frames, and can be changed in the sheet. Clips are filed in `external/<camera>/<type>/`.
-- **Sync:**
-  - The cameras' clocks only get within a second or two.
-  - Clips in a take are lined up to the take's mic by sound: a coarse loudness match, then a sample-accurate refine, searching ±15 s around the clock guess.
-  - `take.json` records the offset and whether it came from `audio` or the `clock`; an unclear match keeps the clock offset.
-- Clips outside a take are transcribed in the background (`<clip>.transcript.json` / `.txt`) with the provider from Settings.
-- Copies are verified with SHA-256 and the camera's `.lrv` proxy comes along.
-- **The card is only read**: nothing on it is renamed, marked or deleted. What's been imported is remembered in the library.
-
-`snatch import` lists the newest 12 clips on each card (`--all` for every clip); `snatch import --matched` copies the ones that match takes, and `snatch import NAME…` copies named clips.
-
-## MCP (Claude Code and other agents)
-
-```sh
-claude mcp add snatch-cam -- /path/to/snatch-cam/.build/release/snatch mcp
-```
-
-Tools:
-- **Sources and projects:** `list_sources`, `list_projects`, `create_project`, `switch_project`, `get_scene`, `update_scene`.
-- **Recording:** `start_recording` (with `max_seconds` as a safety stop), `stop_recording`, `get_status`, `add_marker`, `get_preview_frame` (a JPEG of the screen or camera).
-- **Takes:** `list_takes`, `get_take`, `rate_take`, `trash_take`.
-- **Transcripts:** `transcribe_take`, `transcribe_takes`, `get_transcript` (with title and segments), `segment_take`, `get_activity` (windows, clicks and scrolling, for crops and zooms), `search_transcripts`, `get_transcription_settings`, `update_transcription_settings`.
-- **Maintenance:** `rescan_project`, `recover_takes`.
-
-Interrupted takes are recovered automatically when the server starts.
-
-When Snatch Cam.app is running, `snatch mcp` relays to it over 127.0.0.1. The endpoint and token are in `~/Library/Application Support/Snatch Cam/mcp-endpoint.json` (mode 0600). Otherwise `snatch mcp` runs its own engine, and permissions then belong to whatever launched it (the terminal, or Claude Code).
+`"Snatch Cam.app/Contents/MacOS/SnatchCam" --snapshot out.png [--takes | --settings] [--record N]` renders the real window, with live previews, to a PNG. Use it for headless UI checks.
 
 ## Reliability
 
@@ -299,7 +88,17 @@ Before anything is sent, home-folder paths, volume and device names, the user an
 1. Raise `VERSION`, and add its notes to the top of `CHANGELOG.md` (`## 0.3.1 — 2026-12-20`). Merge to `main` and let CI pass.
 2. Run `scripts/release.sh`. It runs the tests, builds for Apple silicon and Intel, signs, notarizes, makes the DMG and the signed update feed, tags, and publishes the GitHub release. Installed copies offer the update within a day. It also updates [snatch.camera](https://snatch.camera/).
 
-`scripts/release.sh --dry-run` does the build and packing and publishes nothing. What a Mac needs before its first release is listed at the top of the script. The website is `site/` plus `CHANGELOG.md`, built by `scripts/build-site.py` and put on Cloudflare by `scripts/deploy-site.sh` (run that after changing the site).
+`scripts/release.sh --dry-run` does the build and packing and publishes nothing. What a Mac needs before its first release is listed at the top of the script. The website is described [below](#the-website-and-docs).
+
+## The website and docs
+
+[snatch.camera](https://snatch.camera/) is `site/` (plain HTML and CSS), `docs/` and `CHANGELOG.md`, built into `dist/site` by `scripts/build-site.py` and put on Cloudflare by `scripts/deploy-site.sh` (run that after changing any of them; `scripts/release.sh` runs it too). The build needs only Python: no packages.
+
+The docs are the Markdown files in [`docs/`](docs/), which also read well here on GitHub. `build-site.py` turns each into a page with the site's header and footer, the list of pages beside it and a link to the next. `scripts/md.py` does the converting (the changelog uses it too). It handles the Markdown the docs use: headings, paragraphs, lists, `>` notes, code blocks, tables, and inline `code`, **bold**, *italic*, links and `<kbd>`. Link to another page as `cli.md` and to the rest of the site as `https://snatch.camera/…`: those work on GitHub and on the site alike.
+
+`DOCS` in `build-site.py` sets the order of the pages and their names in the menu. To add a page, write `docs/NAME.md`, starting with its `#` heading and a one-paragraph introduction, then add it to `DOCS` and link it from `docs/index.md`. The build stops if a page is missing from either. To preview, run `python3 scripts/build-site.py --no-release` and serve `dist/site` (for example `python3 -m http.server -d dist/site`).
+
+The docs are where how to use the app is written down: when a change does something people will notice, change the page that describes it in the same pull request. The app's Help menu opens https://snatch.camera/docs/.
 
 ## License
 

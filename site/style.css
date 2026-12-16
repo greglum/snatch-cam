@@ -63,11 +63,36 @@ footer .wrap { display: flex; flex-wrap: wrap; gap: .5rem 2rem; padding-block: 1
 .doc { padding-block: 4rem 5rem; max-width: 46rem; margin: 0; } .doc h1 { font-size: clamp(3rem, 8vw, 5rem); margin-bottom: 1.75rem; }
 .doc h2 { margin: 2.75rem 0 .75rem; font-size: 2rem; color: var(--tape); } .doc p, .doc ul { margin: 0 0 1rem; } .doc ul { padding-left: 1.3rem; } .doc li { margin-bottom: .6rem; max-width: 62ch; }
 .doc time { font: 500 1rem var(--mono); color: var(--dim); margin-left: .75rem; }
+.install .more { grid-column: 2; color: var(--dim); }
+
+/* Docs: the list of pages beside the text, above it on a phone. */
+.docs { display: grid; grid-template-columns: 14rem minmax(0, 1fr); gap: 0 4rem; align-items: start; }
+.toc { position: sticky; top: 0; padding-block: 4.4rem 2rem; text-transform: uppercase; }
+.toc ul { list-style: none; margin: 0; padding: 0 0 0 1rem; border-left: 2px solid var(--line); }
+.toc li { margin: 0 0 .55rem; } .toc a { text-decoration: none; color: var(--dim); } .toc a:hover { color: var(--paint); }
+.toc a[aria-current] { color: var(--tape); font-weight: 700; }
+.docs .doc { max-width: 48rem; }
+.doc h3 { margin: 1.9rem 0 .5rem; font-size: 1.45rem; line-height: 1.1; text-transform: uppercase; }
+.doc ol { margin: 0 0 1rem; padding-left: 1.6rem; } .doc ol li::marker { color: var(--tape); font-weight: 700; }
+.doc .lead { font-size: 1.5rem; margin-bottom: 1.5rem; }
+.doc .note { border-left: 4px solid var(--tape); padding: .2rem 0 .2rem 1rem; color: #cfd1cb; }
+.doc pre { margin: 0 0 1.2rem; padding: 1rem 1.2rem; overflow-x: auto; background: var(--panel); border: 1px solid var(--line); border-radius: .4rem; }
+.doc pre code { font-size: .95rem; line-height: 1.55; color: var(--paint); } .doc pre .c { color: var(--dim); }
+.doc table { width: 100%; margin: 0 0 1.25rem; border-collapse: collapse; font-size: 1.15rem; }
+.doc th, .doc td { padding: .45rem .9rem .45rem 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.doc th { color: var(--dim); font-weight: 500; text-transform: uppercase; font-size: 1rem; }
+.doc .scroll { overflow-x: auto; margin-bottom: 1.25rem; } .doc .scroll table { margin: 0; min-width: 30rem; }
+kbd { font: .8em var(--mono); padding: .05rem .35rem; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: .3rem; background: var(--panel); white-space: nowrap; }
+.doc .next { margin-top: 3rem; padding-top: 1.25rem; border-top: 1px solid var(--line); font-weight: 700; text-transform: uppercase; }
+.doc .next a { text-decoration: none; color: var(--tape); } .doc .next a::after { content: " →"; }
 
 @media (max-width: 52rem) {
   .top { gap: .5rem 1.1rem; font-size: 1.0625rem; } .top .home { font-size: 1.4rem; } .top .home small, .top .hazard { display: none; } .top img { width: 2.5rem; height: 2.5rem; }
   .hero .wrap { grid-template-columns: 1fr; padding-block: 2.5rem; } .hero::before { display: none; } .hero::after { top: auto; bottom: 0; width: 90vw; }
   .player { padding: .75rem; margin-inline: -.9rem; } .player button { width: 4.5rem; height: 4.5rem; border-width: 4px; } .player svg { width: 30px; } .finder::before, .finder::after, .finder i::before, .finder i::after { width: 2rem; height: 2rem; }
   .feature, .feature.flip { grid-template-columns: 1fr; gap: 1.1rem; padding-top: 3rem; } .feature.flip .shot { order: 0; } .shot { padding: .6rem; margin-inline: -.6rem; } .feature p { font-size: 1.3125rem; }
-  .cards > div { padding: 1.25rem; gap: 1.1rem; } .install { grid-template-columns: 1fr; } .by { width: 100%; }
+  .cards > div { padding: 1.25rem; gap: 1.1rem; } .install { grid-template-columns: 1fr; } .install .more { grid-column: auto; } .by { width: 100%; }
+  .docs { grid-template-columns: minmax(0, 1fr); } .doc code { overflow-wrap: anywhere; } .toc { position: static; padding: 1.5rem 0 0; font-size: 1.0625rem; }
+  .toc ul { display: flex; flex-wrap: wrap; gap: .35rem 1.1rem; padding: 0 0 1rem; border: 0; border-bottom: 1px solid var(--line); } .toc li { margin: 0; }
+  .docs .doc { padding-top: 2.25rem; }
 }
