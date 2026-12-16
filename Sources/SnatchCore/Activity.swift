@@ -82,6 +82,8 @@ public struct ActivityEvent: Codable, Sendable, Equatable {
     public var focus: UInt32?
     /// `windows`: something is being moved or resized; another event follows when it has settled.
     public var moving: Bool?
+    /// `windows`: when the move or resize that ends at `t` began. The event before this one holds until then.
+    public var since: Double?
     public var locked: Bool?
     /// `title`: the window whose title changed.
     public var window: UInt32?
@@ -148,11 +150,18 @@ struct ActivityTracker {
         // Another window in front is a fact at once. A frame that changes is probably being dragged: wait until it stops.
         if before.focus != now.focus || before.locked != now.locked { return show(now) }
         if let p = pending, Self.same(p.event, now) {
-            if t - p.changed >= Self.settle { var e = now; e.t = p.changed; show(e) }
+            if t - p.changed >= Self.settle { show(Self.settled(now, p)) }
             return
         }
         let since = pending?.since ?? t
         if t - since >= Self.keepUp { var e = now; e.moving = true; show(e); pending = (now, t, t) } else { pending = (now, since, t) }
+    }
+
+    private static func settled(_ e: ActivityEvent, _ p: (event: ActivityEvent, since: Double, changed: Double)) -> ActivityEvent {
+        var e = e
+        e.t = p.changed
+        if p.changed > p.since { e.since = p.since }
+        return e
     }
 
     private mutating func show(_ e: ActivityEvent) {
@@ -269,7 +278,7 @@ struct ActivityTracker {
 
     /// The take ends: what is still going on ends with it.
     mutating func finish(at t: Double) {
-        if let p = pending { var e = p.event; e.t = p.changed; show(e) }
+        if let p = pending { show(Self.settled(p.event, p)) }
         endScroll()
         for (right, press) in pressed { release(press, right: right, last?.at ?? press.from, t) }
         pressed = [:]

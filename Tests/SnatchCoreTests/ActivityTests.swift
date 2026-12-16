@@ -45,6 +45,13 @@ private func win(_ id: UInt32, _ app: String, _ x: Double, _ y: Double, _ w: Dou
     e = a.takeEvents()
     #expect(e.count == 2 && e[0].moving == true && e[1].moving == nil && abs(e[1].t - 1.7) < 0.01)
     #expect(e.last?.windows?[0].frame == ["SCREEN": [500, 0, 1200, 1000]])
+    // A short drag: from when to when.
+    a.scan([win(2, "Slack", 260, 0, 600, 500), code], frames: f, at: 4); a.scan([win(2, "Slack", 250, 0, 600, 500), code], frames: f, at: 4.1)
+    #expect(a.takeEvents().isEmpty)
+    a.scan([win(2, "Slack", 260, 0, 600, 500), code], frames: f, at: 4.2); a.scan([win(2, "Slack", 270, 0, 600, 500), code], frames: f, at: 4.4)
+    a.scan([win(2, "Slack", 270, 0, 600, 500), code], frames: f, at: 4.7)
+    e = a.takeEvents()
+    #expect(e.count == 1 && e[0].t == 4.4 && e[0].since == 4.2)
     // A panel that stays on top covers, but has no focus; a window behind everything is not there; nor is one elsewhere.
     a.scan([win(9, "Panel", 0, 0, 1000, 250, normal: false), win(2, "Slack", 0, 0, 1000, 500), code, win(5, "Mail", 1200, 0, 300, 300)], frames: f, at: 5)
     a.finish(at: 6)
@@ -120,7 +127,7 @@ private func win(_ id: UInt32, _ app: String, _ x: Double, _ y: Double, _ w: Dou
     let words = [Transcript.Word(text: "click", start: 60.5, end: 60.8), .init(text: "this.", start: 60.9, end: 61.3), .init(text: "Done", start: 70, end: 71)]
     let lines = try t.report(from: 60, to: 65, words: words).split(separator: "\n").map(String.init)
     #expect(lines.dropFirst() == [
-        #"0:00.0–1:01.1  focus Code "a.swift" [0, 0, 1000, 1000] | also Slack "general" [800, 0, 1200, 1000] 17% covered"#,
+        #"0:00.0–1:01.1  focus Code "a.swift" [0, 0, 1000, 1000] | also Slack "general" [800, 0, 1200, 1000] 20% covered"#,
         "1:00.5–1:01.3  said: click this.",
         "1:01.0  click 20,40  Code",
         #"1:01.1–end  focus Slack "general" [800, 0, 1200, 1000] | also Code "a.swift" [0, 0, 1000, 1000] 20% covered"#,

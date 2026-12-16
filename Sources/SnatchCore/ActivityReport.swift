@@ -34,19 +34,25 @@ public struct TakeActivity: Sendable {
         }
 
         // Spans: the same picture over several events (another movie's windows moved) is one line.
-        var titles: [UInt32: String] = [:], span: (t: Double, text: String)?, now: ActivityEvent?
+        var titles: [UInt32: String] = [:], span: (t: Double, text: String, others: String)?, now: ActivityEvent?
+        var before = ""
         func picture(_ t: Double) {
             guard let e = now else { return }
-            let text = Self.describe(e, in: m.name, titles: titles)
-            if span?.text == text { return }
-            if let s = span { add(s.t, t, s.text) }
-            span = (t, text)
+            let d = Self.describe(e, in: m.name, titles: titles)
+            if let s = span, s.text == d.text, before == d.others { return }
+            if let s = span { add(s.t, t, s.text + s.others) }
+            // The windows behind seldom change: in full only when they do, and on the first line of the part asked for.
+            if t <= from { before = "" }
+            span = (t, d.text, d.others.isEmpty ? "" : d.others == before ? " | also as before" : " | also " + d.others)
+            before = d.others
         }
         for e in events {
             switch e.type {
             case .windows:
                 for w in e.windows ?? [] { if let title = w.title { titles[w.id] = title } }
-                now = e; picture(e.t)
+                now = e
+                if let s = e.since { add(s, e.t, "windows moving or resizing") }
+                picture(e.t)
             case .title:
                 if let id = e.window { titles[id] = e.title }
                 picture(e.t)
@@ -60,7 +66,7 @@ public struct TakeActivity: Sendable {
                 }
             }
         }
-        if let s = span { add(s.t, .infinity, s.text) }
+        if let s = span { add(s.t, .infinity, s.text + s.others) }
         for phrase in Self.phrases(words) { add(phrase.start, phrase.end, "said: \(phrase.text)") }
 
         lines = lines.enumerated().sorted { ($0.element.t, $0.offset) < ($1.element.t, $1.offset) }.map(\.element)
@@ -73,19 +79,22 @@ public struct TakeActivity: Sendable {
         return out.joined(separator: "\n")
     }
 
-    private static func describe(_ e: ActivityEvent, in movie: String, titles: [UInt32: String]) -> String {
-        if e.locked == true { return "the Mac is locked" }
+    private static func describe(_ e: ActivityEvent, in movie: String, titles: [UInt32: String]) -> (text: String, others: String) {
+        if e.locked == true { return ("the Mac is locked", "") }
         func name(_ w: ActivityEvent.Window) -> String {
             w.app + (titles[w.id].map { t in " \"" + (t.count > 60 ? t.prefix(59) + "…" : t) + "\"" } ?? "") + " [\(w.frame[movie]!.map(String.init).joined(separator: ", "))]"
-                + (w.covered?[movie].map { " \($0)% covered" } ?? "")
+                + (w.covered?[movie].map { $0 < 5 ? "" : " \(($0 + 5) / 10 * 10)% covered" } ?? "")
         }
         let here = (e.windows ?? []).filter { $0.frame[movie]?.count == 4 }
         let front = here.first { $0.id == e.focus }
         func seen(_ w: ActivityEvent.Window) -> Int { w.frame[movie]![2] * w.frame[movie]![3] / 100 * (100 - (w.covered?[movie] ?? 0)) }
         let others = here.filter { $0.id != front?.id }.sorted { seen($0) > seen($1) }
-        var s = front.map { "focus \(name($0))" } ?? "focus is not in this movie"
-        if !others.isEmpty { s += " | also " + others.prefix(3).map(name).joined(separator: "; ") + (others.count > 3 ? "; \(others.count - 3) more" : "") }
-        return s + (e.moving == true ? " | moving" : "")
+        // Mostly hidden ones by name only: enough to know that something of them shows.
+        let clear = others.filter { ($0.covered?[movie] ?? 0) < 75 }.prefix(3), rest = others.filter { o in !clear.contains { $0.id == o.id } }
+        var apps: [String] = []
+        for w in rest where !apps.contains(w.app) { apps.append(w.app) }
+        let list = clear.map(name) + (apps.isEmpty ? [] : ["edges of " + apps.prefix(4).joined(separator: ", ") + (apps.count > 4 ? " and \(apps.count - 4) more" : "")])
+        return ((front.map { "focus \(name($0))" } ?? "focus is not in this movie") + (e.moving == true ? " | moving" : ""), list.joined(separator: "; "))
     }
 
     /// "1:02.5", and back from that or plain seconds.
@@ -150,7 +159,7 @@ public enum AgentSkill {
     `/Applications/Snatch Cam.app/Contents/MacOS/snatch`.
 
     ```
-    0:42.1–1:10.4  focus Code "server.ts" [0, 80, 1920, 2400] | also Slack [1900, 200, 1200, 1800] 40% covered
+    0:42.1–1:10.4  focus Code "server.ts" [0, 80, 1920, 2400] | also Slack [1900, 200, 1200, 1800] 40% covered; edges of Finder
     0:44.0  click 812,440  Code
     0:51.2–0:53.0  scroll at 900,1200  Code
     ```
@@ -162,10 +171,11 @@ public enum AgentSkill {
 
     - **Crop to a window:** positions are pixels of the movie, from its top left. For `[x, y, w, h]` in a W×H movie, hide
       `x` on the left, `y` at the top, `W-x-w` on the right and `H-y-h` at the bottom. Change the crop where the line changes.
-    - **Private things:** look at everything after `also`. A crop to the focused window removes what is beside it, but an
+    - **Private things:** look at everything after `also` (`as before` means the same list as the line above; `edges of`
+      names windows that are mostly hidden). A crop to the focused window removes what is beside it, but an
       always-on-top window can still be over it.
     - **Zoom:** the click is where the attention is. Begin just before it; keep the window's edges inside the picture.
-    - **Cuts:** not during a drag, a scroll or a line marked `moving`. Long stretches with no events and no speech can go.
+    - **Cuts:** not during a drag, a scroll or while windows are `moving`. Long stretches with no events and no speech can go.
     - **"Click here", "this one":** use `--transcript` and take the click nearest to the words.
 
     ## What it doesn't know
