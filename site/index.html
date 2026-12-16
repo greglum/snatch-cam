@@ -10,7 +10,7 @@
 
 <section class="wrap film">
   <div class="finder player"><i></i>
-    <video id="film" src="walkthrough.mp4" poster="walkthrough.webp" width="1920" height="1080" preload="metadata" playsinline controls aria-label="A 37 second walkthrough of Snatch Cam: pick your screens, cameras and mics, hit record once, get a file for each one, search what you said, keep the good takes, and switch the cameras off until you record."></video>
+    <video id="film" src="walkthrough.mp4" poster="walkthrough.webp" width="1920" height="1080" preload="metadata" playsinline controls aria-label="A 51 second walkthrough of Snatch Cam: pick your screens, cameras and mics, hit record once, get a file for each one, search what you said, keep the good takes, give every project its own tab, bring in Insta360 clips synced by sound, and switch the cameras off until you record."></video>
     <button id="play" type="button" hidden aria-label="Play the walkthrough"><svg viewBox="0 0 24 24" width="44" height="44" aria-hidden="true"><path d="M7 3.5v17l14-8.5z" fill="currentColor"/></svg></button>
   </div>
 </section>
@@ -23,6 +23,15 @@
   film.addEventListener('play', () => { play.hidden = true; film.controls = true; });
   film.addEventListener('ended', () => { play.hidden = false; film.controls = false; film.load(); });
 </script>
+
+<section class="wrap feature">
+  <div class="finder shot"><i></i><img src="projects.webp" width="1600" height="900" loading="lazy" alt="Three project tabs in Snatch Cam. The open one, CSS Grid Crash Course, records one display and one camera and lists its own four takes."></div>
+  <div><h2>A tab for every project</h2><p>Each project remembers its own screens, cameras and mics, and keeps its takes in its own folder. Switch tabs and you're set up.</p></div>
+</section>
+<section class="wrap feature flip">
+  <div class="finder shot"><i></i><img src="insta360.webp" width="1600" height="900" loading="lazy" alt="Snatch Cam's import sheet for an Insta360 Luna Ultra: two clips are matched to takes 3 and 2 and marked as second angles, and a third is marked as b-roll."></div>
+  <div><h2>Plug in your Insta360</h2><p>Snatch Cam finds the clips you shot during a take, copies them in as another angle and syncs them by sound. Nothing on the card is changed.</p></div>
+</section>
 
 <section class="wrap cards">
   <div><svg viewBox="0 0 48 48" aria-hidden="true"><path class="b" d="M2 12V2h10M36 2h10v10M46 36v10H36M12 46H2V36"/><path d="M12 15h24M12 24h24M12 33h24"/></svg><div><h2><b>01 /</b> A file each</h2><p>Synced, with one timecode, ready for DaVinci Resolve.</p></div></div>

@@ -1904,6 +1904,13 @@ struct LanguageSpy: TranscriptionProvider {
     #expect(CMTimeCodeFormatDescriptionGetFrameDuration(desc) == frame)
 }
 
+@Test func aSlowGuessDoesNotHoldUpAnImport() async {
+    let t = Date()
+    let slow = await ExternalMedia.answer(within: 0.2, else: "default") { _ = await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in DispatchQueue.global().asyncAfter(deadline: .now() + 5) { c.resume() } }; return "late" }
+    #expect(slow == "default" && Date().timeIntervalSince(t) < 3)
+    #expect(await ExternalMedia.answer(within: 5, else: "default") { "quick" } == "quick")
+}
+
 /// The reader's queue could still hold the caller's closure for a moment after handing back the result; that trapped,
 /// about once in thousands of reads, and took the app down during an import.
 @Test func readingAudioManyTimesNeverTraps() async throws {

@@ -418,6 +418,8 @@ struct TakeDetail: View {
         .task(id: thumbSource) { await loadThumbs() }
         // Saved (it was being recorded when it was opened): now there is something to play.
         .onChange(of: take.status) { loadAll() }
+        // A camera card's clips were filed with this take while it was open: they are angles of it now.
+        .onChange(of: take.files) { filesChanged() }
         .onChange(of: take.pipeline) { old, new in
             // Finished (or failed) while open: pick up the new transcript and summary.
             if PipelineStatus.running.contains(old ?? ""), !PipelineStatus.running.contains(new ?? "") {
@@ -694,6 +696,13 @@ struct TakeDetail: View {
                 poster = image.value
             }
         }
+    }
+
+    /// Rereads the take's files, and stays on the angle being watched if it is still there.
+    func filesChanged() {
+        manifest = try? TakeManifest.load(folder)
+        if !videos.contains(where: { $0.name == currentVideo }) { loadAll() }
+        if multi { setMulti(true) }
     }
 
     /// Switches angle and keeps the position in take time: this app's files share t0; external clips carry an offset.
