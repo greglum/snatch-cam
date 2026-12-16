@@ -190,11 +190,15 @@ public enum ExternalSync {
     /// a talking head; a face that's smaller, off-centre or only sometimes there is a second angle; no face is b-roll.
     public static func classify(_ clip: ExternalMedia.Clip, matchedTake: Bool) async -> ShotType {
         var url = URL(fileURLWithPath: clip.path)
+        var tempLink: URL?
         if let proxy = clip.proxy {
             let link = FileManager.default.temporaryDirectory.appendingPathComponent("snatch-cls-\(UUID().uuidString).mp4")
-            if (try? FileManager.default.createSymbolicLink(at: link, withDestinationURL: URL(fileURLWithPath: proxy))) != nil { url = link }
+            if (try? FileManager.default.createSymbolicLink(at: link, withDestinationURL: URL(fileURLWithPath: proxy))) != nil {
+                url = link
+                tempLink = link
+            }
         }
-        defer { if url.path.contains("snatch-cls-") { try? FileManager.default.removeItem(at: url) } }
+        defer { if let tempLink { try? FileManager.default.removeItem(at: tempLink) } }
         let gen = AVAssetImageGenerator(asset: AVURLAsset(url: url))
         gen.maximumSize = CGSize(width: 480, height: 480)
         gen.appliesPreferredTrackTransform = true
