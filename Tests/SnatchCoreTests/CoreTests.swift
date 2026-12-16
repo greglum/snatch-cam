@@ -958,6 +958,12 @@ private func mcpCall(_ s: MCPServer, _ tool: String, _ args: [String: Any]) asyn
     await #expect(throws: (any Error).self) { try await bring(today, .talkingHead) }
     #expect(try fm.contentsOfDirectory(atPath: URL(fileURLWithPath: p.folder).appendingPathComponent("external/Camera/talking-head").path).isEmpty)
 
+    // An edited copy of the same size stays when the original is filed under another shot type.
+    try Data("LAST EDIT".utf8).write(to: third)
+    let reimported = try await bring(sameSize, .talkingHead)
+    #expect(text(third) == "LAST EDIT")
+    #expect(text(reimported) == "LAST WEEK")
+
     // In a take, both clips become angles; the second doesn't push the first out of take.json.
     let (_, folder) = try lib.newTakeFolder(in: p)
     try fm.createDirectory(at: folder, withIntermediateDirectories: true)

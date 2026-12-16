@@ -208,6 +208,7 @@ public enum ExternalMedia {
         if let prior = try library.importRecord(volume: card.volumeUUID, key: key(s.clip)), prior.destination != placed.url.path,
            prior.sha256 == placed.sha256, prior.destination.hasPrefix(base.path + "/"),
            s.take != nil || !prior.destination.hasPrefix(project.takesFolder.path + "/"), fileSize(URL(fileURLWithPath: prior.destination)) == s.clip.size,
+           (try? sha256(URL(fileURLWithPath: prior.destination))) == placed.sha256,
            (try? fm.removeItem(atPath: prior.destination)) != nil {
             replaced = String(prior.destination.dropFirst(base.path.count + 1))
         }
