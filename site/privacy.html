@@ -1,0 +1,33 @@
+<article class="doc">
+<h1>Privacy</h1>
+<p>Your recordings stay on your Mac, unless you set up a transcription provider (below). Snatch Cam has no account and no server of its own. It does send usage statistics and crash reports, and this page lists what is in them. Both can be switched off in Settings › Privacy.</p>
+
+<h2>Usage statistics</h2>
+<p>These show how many people use the app and which parts of it. The first launch shows a switch for them, and none are sent until you close that screen. They contain:</p>
+<ul>
+<li><b>Installs, updates and opens,</b> how long the app was open, and whether it crashed.</li>
+<li><b>Takes:</b> started, finished, cancelled or failed; how long; how many displays, cameras and mics; whether you or an agent started it; and how many problems were reported.</li>
+<li><b>Transcriptions:</b> which provider, how long it took, and whether it worked.</li>
+<li><b>Features used,</b> such as markers, ratings, search, imports and the agent tools called. Only that they were used: not what you searched for or wrote.</li>
+<li><b>Your setup in numbers:</b> how many projects and connected devices you have, whether monitoring and agent control are on, and your countdown length.</li>
+<li><b>Your Mac:</b> its model, chip and macOS version, and the Snatch Cam version.</li>
+<li><b>A random ID</b> made when the app first runs, so two opens on one Mac are not counted as two people. It is not linked to your name or any account.</li>
+</ul>
+<p>They never contain project, file or device names, anything you recorded, or any transcript. The code only accepts numbers and fixed words there.</p>
+
+<h2>Crash and error reports</h2>
+<p>When the app crashes, hangs or shows you an error, it reports what went wrong and where in the code, with details of your Mac such as its model, memory and language. Home folder and volume names, device names, your user name, your computer's name and API keys are removed from the report first. This has its own switch.</p>
+
+<h2>Who receives them</h2>
+<p>Both go to <a href="https://sentry.io/privacy/">Sentry</a>, the service used to read them. Like any server, Sentry sees your IP address when your Mac connects. This project is set not to store it.</p>
+
+<h2>Other connections</h2>
+<ul>
+<li><b>Updates.</b> Once a day the app asks GitHub whether there is a new version. Settings › Updates turns that off.</li>
+<li><b>Transcription.</b> If you add an API key for a provider such as OpenAI or Deepgram, the audio of your takes is sent to that provider after each take, and the transcript may be sent to one for a title. With no key, Apple's models do it on your Mac. Keys are kept in your Keychain.</li>
+</ul>
+<p>Copies you build yourself report nothing to us unless you add a Sentry project of your own. The <code>snatch</code> command sends no statistics or reports.</p>
+
+<h2>Questions</h2>
+<p>Snatch Cam is made by <a href="https://wesbos.com">Wes Bos</a>. Ask on <a href="https://github.com/wesbos/snatch-cam/issues">GitHub</a>, where you can also <a href="https://github.com/wesbos/snatch-cam/blob/main/Sources/SnatchCam/Telemetry.swift">read the code that does this</a>.</p>
+</article>

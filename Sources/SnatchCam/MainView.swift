@@ -92,6 +92,7 @@ struct Header: View {
                        tint: model.monitoringOn ? Theme.muted : Theme.amber) { model.monitoringOn.toggle() }
             IconButton(symbol: "film.stack", label: "Takes ⌘T", tint: model.showTakes ? Theme.text : Theme.muted, badge: "\(model.takes.count)") { model.showTakes.toggle() }
             IconButton(symbol: "folder.badge.gearshape", label: "Open project folder") {
+                model.used(.projectFolder)
                 if let f = model.project?.folder { NSWorkspace.shared.open(URL(fileURLWithPath: f)) }
             }
         }

@@ -5,16 +5,64 @@ import SnatchCore
 /// Crash and error reporting. Builds made with a DSN (scripts/build-app.sh writes it into Info.plist) report to
 /// that Sentry project; others report only to Sentry Local (`sentry local serve`, localhost:8969) and nothing
 /// leaves the machine. SENTRY_DSN in the environment overrides both. Settings › Privacy switches all of it off.
+///
+/// Usage statistics go to the same place, under their own switch, and not before the user has seen the notice about
+/// them (`UsageNotice`). What can be in them is limited by `UsageEvent`: no names, paths, or anything recorded.
 enum Telemetry {
+    /// Crash and error reports.
     static var enabled: Bool { !UserDefaults.standard.bool(forKey: TelemetryConfig.disabledKey) }
+    static var usageOn: Bool { TelemetryConfig.usageOn(.standard) }
+    static var usageAllowed: Bool { TelemetryConfig.usageAllowed(.standard) }
+    static var noticeSeen: Bool { UserDefaults.standard.bool(forKey: TelemetryConfig.usageNoticeKey) }
     static var config: TelemetryConfig.Resolved? {
-        TelemetryConfig.resolve(env: ProcessInfo.processInfo.environment, builtInDSN: Bundle.main.infoDictionary?["SentryDSN"] as? String, disabled: !enabled)
+        TelemetryConfig.resolve(env: ProcessInfo.processInfo.environment, builtInDSN: Bundle.main.infoDictionary?["SentryDSN"] as? String, disabled: !enabled && !usageAllowed)
     }
 
-    /// The Settings switch. Takes effect at once, both ways.
+    /// The Settings switches. They take effect at once, both ways.
     static func setEnabled(_ on: Bool) {
+        // The statistics switch follows this one until it is set: turning reports off here must not change it unseen.
+        let usage = usageOn
         UserDefaults.standard.set(!on, forKey: TelemetryConfig.disabledKey)
-        if on { start() } else { SentrySDK.close() }
+        UserDefaults.standard.set(!usage, forKey: TelemetryConfig.usageDisabledKey)
+        restart()
+    }
+    static func setUsage(_ on: Bool) {
+        UserDefaults.standard.set(!on, forKey: TelemetryConfig.usageDisabledKey)
+        if !on { waiting.mutate { $0 = [] } }
+        restart()
+    }
+    /// The notice was read and closed, with its switch as the user left it.
+    static func noticeDone() {
+        guard !noticeSeen else { return }
+        UserDefaults.standard.set(true, forKey: TelemetryConfig.usageNoticeKey)
+        restart()
+        let held = waiting.mutate { w in defer { w = [] }; return w }
+        if usageAllowed { held.forEach(send) }
+    }
+    private static func restart() { SentrySDK.close(); start() }
+
+    // MARK: Usage statistics
+
+    /// What happened before the notice was closed: sent after it, or dropped, as the user decides there.
+    private static let waiting = Locked<[UsageEvent]>([])
+
+    @Sendable static func record(_ e: UsageEvent) {
+        if usageAllowed { send(e) } else if !noticeSeen, usageOn { waiting.mutate { if $0.count < 200 { $0.append(e) } } }
+    }
+
+    /// Gives what is buffered a moment to be sent. Waits a second at most: offline, quitting must not hang.
+    static func flush() { if config != nil { SentrySDK.flush(timeout: 1) } }
+
+    private static func send(_ e: UsageEvent) {
+        let attributes = e.attributes.mapValues { v -> any SentryAttributeValue in
+            switch v { case .word(let w): w.text; case .int(let i): i; case .flag(let b): b }
+        }
+        func options(_ unit: SentryUnit? = nil) -> SentryMetricOptions { SentryMetricOptions(unit: unit, attributes: attributes) }
+        switch e.unit {
+        case .count: SentrySDK.metrics.count(e.name.text, value: UInt(e.value), options: options())
+        case .seconds: SentrySDK.metrics.distribution(e.name.text, value: e.value, options: options(.second))
+        case .milliseconds: SentrySDK.metrics.distribution(e.name.text, value: e.value, options: options(.millisecond))
+        }
     }
 
     /// Does nothing when the user has switched reporting off.
@@ -30,11 +78,15 @@ enum Telemetry {
             o.spotlightUrl = c.spotlightURL
             let info = Bundle.main.infoDictionary
             o.releaseName = "snatch-cam@" + ((info?["CFBundleShortVersionString"] as? String) ?? "dev") + ((info?["CFBundleVersion"] as? String).map { "+\($0)" } ?? "")
-            o.environment = c.hosted ? "production" : "local"
+            // Only a downloaded copy on someone's real library counts as a user: not a build from source, not a test run.
+            o.environment = !c.hosted ? "local" : Updater.available && env["SNATCH_HOME"] == nil ? "production" : "development"
             o.debug = env["SENTRY_DEBUG"] != nil
             o.sendDefaultPii = false
             o.tracesSampleRate = 0
-            o.enableAppHangTracking = true
+            o.enableAppHangTracking = enabled
+            o.enableCrashHandler = enabled
+            // Opens, how long they last, and whether they ended in a crash (Sentry's "sessions").
+            o.enableAutoSessionTracking = usageAllowed
             // Off: breadcrumbs record the URL (query included) of every provider request, and failed-request
             // capture reports 5xx responses from them, a self-hosted custom endpoint included.
             o.enableNetworkBreadcrumbs = false
@@ -44,14 +96,21 @@ enum Telemetry {
             // integrations, a crash): home paths, device names and keys stay on this Mac.
             o.beforeBreadcrumb = { crumb in
                 crumb.message = crumb.message.map { scrub($0) as String }
-                crumb.data = crumb.data.map { scrub($0 as Any) } as? [String: Any]
+                for (k, v) in crumb.data ?? [:] { crumb.setData(value: scrub(v) as Any, key: k) }
                 return crumb
             }
             o.beforeSend = { event in
+                guard enabled else { return nil }
                 event.serverName = nil  // the computer's name ("Janes-MacBook-Pro")
                 event.user = nil
                 if let m = event.message { event.message = SentryMessage(formatted: scrub(m.formatted)) }
                 for e in event.exceptions ?? [] { if let v = e.value as String? { e.value = scrub(v) } }
+                // Where the app itself is: in a home folder ("/Users/jane/Downloads/Snatch Cam.app") that is a name too.
+                // Sentry finds the symbols by the image's ID, not its path.
+                for stack in (event.exceptions ?? []).map(\.stacktrace) + (event.threads ?? []).map(\.stacktrace) + [event.stacktrace] {
+                    for f in stack?.frames ?? [] { f.package = f.package.map { scrub($0) as String } }
+                }
+                for image in event.debugMeta ?? [] { image.codeFile = image.codeFile.map { scrub($0) as String } }
                 event.extra = event.extra.map { scrub($0 as Any) } as? [String: Any]
                 for crumb in event.breadcrumbs ?? [] { crumb.message = crumb.message.map { scrub($0) as String } }
                 return event

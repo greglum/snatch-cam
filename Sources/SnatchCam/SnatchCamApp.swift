@@ -21,10 +21,13 @@ struct SnatchCamApp: App {
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1440, height: 900)
         .commands {
+            CommandGroup(after: .appInfo) {
+                if let model = delegate.model, model.updater != nil { Button("Check for Updates…") { model.checkForUpdates() } }
+            }
             CommandGroup(after: .newItem) {
                 Button("Switch Project…") { delegate.model?.showProjects = true }.keyboardShortcut("p")
                 TakesCommand(model: delegate.model)
-                Button("Permissions…") { delegate.model?.showPermissions = true }
+                Button("Permissions…") { delegate.model?.used(.permissions); delegate.model?.showPermissions = true }
             }
             CommandMenu("Record") {
                 Button(delegate.model?.recording == true ? "Stop Recording" : "Start Recording") { delegate.model?.toggleRecording() }
@@ -130,6 +133,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task { try? await Task.sleep(for: .seconds(20)); reply() }
         return .terminateLater
     }
+
+    /// The statistics of the last moments (a take stopped by quitting) are still in the SDK's buffer.
+    func applicationWillTerminate(_ notification: Notification) { Telemetry.flush() }
 
     /// ⌥⌘R anywhere: Carbon hot keys need no Accessibility permission.
     private func registerHotKey() {

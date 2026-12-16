@@ -133,6 +133,8 @@ struct PermissionsView: View {
                 if p != Permission.allCases.last { Theme.line.frame(height: 1).padding(.leading, 52) }
             }
             Theme.line.frame(height: 1)
+            UsageNotice()
+            Theme.line.frame(height: 1)
 
             HStack(spacing: 8) {
                 if screenNeedsRelaunch {
@@ -141,7 +143,7 @@ struct PermissionsView: View {
                     let taking = model.recording || model.busy || model.controller.isRecording
                     Text(taking ? "Screen Recording takes effect after reopening — stop the take first" : "Screen Recording takes effect after reopening")
                         .font(Theme.ui(12)).foregroundStyle(Theme.amber)
-                    Button("Reopen") { model.showPermissions = false; Self.relaunch(model) }.controlSize(.small).disabled(taking)
+                    Button("Reopen") { Telemetry.noticeDone(); model.showPermissions = false; Self.relaunch(model) }.controlSize(.small).disabled(taking)
                 }
                 Spacer()
                 Button(model.neededPermissions.allSatisfy { (statuses[$0] ?? $0.status) == .granted } ? "Done" : "Later") { close() }
@@ -208,6 +210,7 @@ struct PermissionsView: View {
     }
 
     private func close() {
+        Telemetry.noticeDone()
         model.showPermissions = false
         Task { await model.restartMonitoring() }
     }

@@ -197,6 +197,7 @@ struct TakesView: View {
     func runSearch() {
         let q = search.trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty else { hits = nil; searchError = nil; return }
+        model.used(.search)
         do {
             hits = Set(try model.library.search(q, project: model.project?.id, limit: 1000).map(\.id))
             searchError = nil
@@ -271,9 +272,9 @@ struct TakeRowMenu: View {
     @Bindable var model: AppModel
     let take: TakeRecord
     var body: some View {
-            Button { model.setRating(take, .good) } label: { Label("Good Take", systemImage: take.rating == .good ? "checkmark.circle.fill" : "checkmark") }
-            Button { model.setRating(take, .bad) } label: { Label("Bad Take", systemImage: take.rating == .bad ? "xmark.circle.fill" : "xmark") }
-            if take.rating != nil { Button("Clear Rating") { model.setRating(take, nil) } }
+            Button { model.used(.rateGood); model.setRating(take, .good) } label: { Label("Good Take", systemImage: take.rating == .good ? "checkmark.circle.fill" : "checkmark") }
+            Button { model.used(.rateBad); model.setRating(take, .bad) } label: { Label("Bad Take", systemImage: take.rating == .bad ? "xmark.circle.fill" : "xmark") }
+            if take.rating != nil { Button("Clear Rating") { model.used(.rateClear); model.setRating(take, nil) } }
             Divider()
             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: take.folder)]) }
             Divider()

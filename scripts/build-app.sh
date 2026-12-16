@@ -2,11 +2,14 @@
 # Builds Snatch Cam.app (release) into ./dist, signed with your Apple Development or Developer ID identity when
 # there is one, else ad hoc (see the end). macOS asks for camera, mic and screen/system-audio permission the first
 # time the app itself records (permissions belong to the app bundle).
-#   SNATCH_VERSION=0.3 scripts/build-app.sh      version (default below); the build number is the commit count
-#   SIGN_IDENTITY="…" or "-"                     signing identity, or ad hoc
+#   SNATCH_VERSION=0.3.1     version (default: the VERSION file); the build number is the commit count
+#   SIGN_IDENTITY="…" or "-" signing identity, or ad hoc
+#   SNATCH_UNIVERSAL=1       Apple silicon and Intel in one app (default: this Mac's architecture)
+#   SNATCH_OUT=DIR           where the app goes (default: dist)
+#   SNATCH_FEED_URL=…        where the app looks for updates. Set by scripts/release.sh only: without it the app never checks
 set -euo pipefail
 cd "$(dirname "$0")/.."
-version="${SNATCH_VERSION:-0.2}"
+version="${SNATCH_VERSION:-$(tr -d '[:space:]' < VERSION)}"
 build="$(git rev-list --count HEAD 2>/dev/null || echo 1)"
 
 # Crash reporting: your Sentry DSN from a git-ignored .sentry-dsn file (first line that isn't blank or a # comment),
@@ -28,17 +31,24 @@ if [ -z "$dsn" ] && [ -n "${SENTRY_DSN:-}" ]; then
   echo "note: ignoring \$SENTRY_DSN (it may belong to another project); use \$SNATCH_SENTRY_DSN or .sentry-dsn" >&2
 fi
 
-swift build -c release --product SnatchCam
-swift build -c release --product snatch
+flags=(-c release)
+if [ -n "${SNATCH_UNIVERSAL:-}" ]; then flags+=(--arch arm64 --arch x86_64); fi
+swift build "${flags[@]}" --product SnatchCam
+swift build "${flags[@]}" --product snatch
+bin="$(swift build "${flags[@]}" --show-bin-path)"
 
 # Put together in a temporary folder and moved into place at the end: a step that fails leaves the previous
 # dist/Snatch Cam.app as it was, not half an app.
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 app="$work/Snatch Cam.app"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp .build/release/SnatchCam "$app/Contents/MacOS/SnatchCam"
-cp .build/release/snatch "$app/Contents/MacOS/snatch"       # CLI + MCP server inside the bundle
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Frameworks"
+cp "$bin/SnatchCam" "$app/Contents/MacOS/SnatchCam"
+cp "$bin/snatch" "$app/Contents/MacOS/snatch"       # CLI + MCP server inside the bundle
+# Sparkle (updates). Its XPC services are only for sandboxed apps, which this is not.
+sparkle="$app/Contents/Frameworks/Sparkle.framework"
+ditto .build/artifacts/sparkle/Sparkle/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework "$sparkle"
+rm -rf "$sparkle/XPCServices" "$sparkle/Versions/B/XPCServices"
 # App icon: assets/AppIcon.png (1024², transparent, 824² body per the macOS grid) → AppIcon.icns
 iconset="$work/AppIcon.iconset"; mkdir -p "$iconset"
 for s in 16 32 128 256 512; do
@@ -70,6 +80,14 @@ PLIST
 plutil -insert CFBundleShortVersionString -string "$version" "$plist"
 plutil -insert CFBundleVersion -string "$build" "$plist"
 if [ -n "$dsn" ]; then plutil -insert SentryDSN -string "$dsn" "$plist"; fi
+if [ -n "${SNATCH_FEED_URL:-}" ]; then
+  plutil -insert SUFeedURL -string "$SNATCH_FEED_URL" "$plist"
+  plutil -insert SUPublicEDKey -string "$(tr -d '[:space:]' < scripts/sparkle-public-key)" "$plist"
+  plutil -insert SUEnableAutomaticChecks -bool true "$plist"
+  # Neither the list of versions nor a download is looked into unless it carries our signature.
+  plutil -insert SURequireSignedFeed -bool true "$plist"
+  plutil -insert SUVerifyUpdateBeforeExtraction -bool true "$plist"
+fi
 plutil -lint "$plist" >/dev/null
 
 # Sign with a real identity when there is one: macOS remembers privacy permissions by the signing identity, so
@@ -78,6 +96,7 @@ plutil -lint "$plist" >/dev/null
 identity="${SIGN_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/Apple Development|Developer ID Application/ {print $2; exit}' || true)}"
 identity="${identity:--}"
 sign=(--force --sign "$identity")
+entitle=()
 # A Developer ID build is one to hand out: notarization wants the hardened runtime, a secure timestamp and, with
 # the hardened runtime, entitlements for the camera and microphone. (Notarizing itself is not done here.)
 # SIGN_IDENTITY may also be the identity's SHA-1 hash: look up its name to tell.
@@ -86,14 +105,19 @@ if [[ "$identity" =~ ^[0-9A-Fa-f]{40}$ ]]; then
   identity_name="$(security find-identity -v -p codesigning 2>/dev/null | awk -v h="$identity" 'toupper($2) == toupper(h) { split($0, q, "\""); print q[2]; exit }' || true)"
 fi
 case "$identity_name" in
-  "Developer ID Application"*) sign+=(--options runtime --timestamp --entitlements scripts/SnatchCam.entitlements) ;;
+  "Developer ID Application"*) sign+=(--options runtime --timestamp); entitle=(--entitlements scripts/SnatchCam.entitlements) ;;
 esac
-codesign "${sign[@]}" "$app/Contents/MacOS/snatch"
-codesign "${sign[@]}" "$app"
+# Inside out: a signature covers the signatures of what it contains.
+codesign "${sign[@]}" "$sparkle/Versions/B/Autoupdate" "$sparkle/Versions/B/Updater.app"
+codesign "${sign[@]}" "$sparkle"
+codesign "${sign[@]}" ${entitle[@]+"${entitle[@]}"} "$app/Contents/MacOS/snatch"
+codesign "${sign[@]}" ${entitle[@]+"${entitle[@]}"} "$app"
+codesign --verify --deep --strict "$app"
 
-mkdir -p dist
-rm -rf "dist/Snatch Cam.app"
-mv "$app" "dist/Snatch Cam.app"
-echo "built dist/Snatch Cam.app $version ($build)"
+out="${SNATCH_OUT:-dist}"
+mkdir -p "$out"
+rm -rf "$out/Snatch Cam.app"
+mv "$app" "$out/Snatch Cam.app"
+echo "built $out/Snatch Cam.app $version ($build), $(lipo -archs "$out/Snatch Cam.app/Contents/MacOS/SnatchCam")"
 echo "  signed: $([ "$identity" = - ] && echo "ad hoc — permissions reset on every rebuild" || echo "${identity_name:-$identity}")"
 echo "  error reports: $([ -n "$dsn" ] && echo "Sentry project ${dsn##*@} (DSN from $dsn_from)" || echo "Sentry Local on this Mac only (no DSN)")"

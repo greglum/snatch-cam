@@ -11,7 +11,9 @@ A multi-source video recorder for macOS, for people who make videos and can't af
 - Scriptable: the `snatch` CLI and an MCP server cover recording, takes, scenes, transcription and search. A few things are in one place only: markers are in the app and MCP (`add_marker`), camera-card import in the app and CLI (`snatch import`), and the projects folder in the app.
 - Built for editing in DaVinci Resolve.
 
-Requires macOS 26 or later, on Apple silicon. Status: early, works on the author's machine.
+**[Download it](https://wesbos.github.io/snatch-cam/)**: it updates itself after that.
+
+Requires macOS 26 or later, on Apple silicon or Intel. Status: early, works on the author's machine.
 
 The repo has the engine (`SnatchCore`), the `snatch` CLI and MCP server, and the SwiftUI app (`SnatchCam`).
 
@@ -239,9 +241,9 @@ libx264), `ffprobe` and `ffplay`, plus `python3` with `numpy` for `av-sync.py`. 
 reuse DIR: they delete it first, but only if it holds a `take.json` and nothing but a take's files.
 - `SNATCH_HOME=/tmp/x snatch …`: uses a throwaway library. API keys still come from the login Keychain, read-only: such a run cannot replace or remove a saved key (set the provider's environment variable to use another).
 
-## Error reporting (Sentry)
+## Statistics and error reporting (Sentry)
 
-The app reports crashes, app hangs, and every error shown in the bottom message bar (`Sources/SnatchCam/Telemetry.swift`). Where they go depends on the build:
+The app reports usage statistics, crashes, app hangs, and every error shown in the bottom message bar (`Sources/SnatchCam/Telemetry.swift`). Where they go depends on the build:
 - **With a DSN:** put your Sentry project's DSN in a `.sentry-dsn` file (git-ignored; `#` comment lines are fine) or in `SNATCH_SENTRY_DSN` before running `scripts/build-app.sh`. The DSN is written into the app's Info.plist, the script prints where it came from, and the app reports there. A plain `SENTRY_DSN` is ignored at build time, since it may belong to another project.
 - **Without one:** the app reports only to Sentry Local on this Mac (`sentry local serve --open`, localhost:8969), and nothing leaves the machine.
 
@@ -249,9 +251,18 @@ The app reports crashes, app hangs, and every error shown in the bottom message 
 open "dist/Snatch Cam.app" --args --sentry-test   # send a test error
 ```
 
-Before anything is sent, home-folder paths, volume and device names, the user and computer name and anything key-shaped are removed from the text; errors that are the app working as intended (a project name already taken, a missing key or permission) are not reported; network breadcrumbs are off. **Settings › Privacy › Send crash and error reports** switches all reporting off.
+Before anything is sent, home-folder paths, volume and device names, the user and computer name and anything key-shaped are removed from the text; errors that are the app working as intended (a project name already taken, a missing key or permission) are not reported; network breadcrumbs are off. **Settings › Privacy › Send crash and error reports** switches them off.
+
+**Usage statistics** (`Sources/SnatchCore/Usage.swift`) have their own switch there, and on the sheet shown at first launch; none are sent before that sheet is closed. They are Sentry metrics: `app.installed`, `app.updated`, `app.opened`, `take.*`, `transcription.*`, `import.finished`, `agent.call`, `feature.used` and `update.*`, plus Sentry sessions. An attribute can only be a number, a yes/no, or a word written in the source, so a project, device or file name cannot get in. Add an event with `library.usage.count("thing.happened")`, and keep [the privacy page](site/privacy.html) true. The `snatch` CLI sends nothing. Filter on `environment:production` to see real users: runs with `SNATCH_HOME` and source builds are `development`.
 
 `SENTRY_DSN` in the environment overrides the built-in DSN (an empty value counts as not set); `SENTRY_SPOTLIGHT` is honoured only for a localhost URL; `SENTRY_DEBUG=1` shows SDK logs. The message bar's copy button copies the error with the app and macOS versions.
+
+## Releases
+
+1. Raise `VERSION`, and add its notes to the top of `CHANGELOG.md` (`## 0.3.1 — 2026-12-20`). Merge to `main` and let CI pass.
+2. Run `scripts/release.sh`. It runs the tests, builds for Apple silicon and Intel, signs, notarizes, makes the DMG and the signed update feed, tags, and publishes the GitHub release. Installed copies offer the update within a day, and the website follows by itself.
+
+`scripts/release.sh --dry-run` does the build and packing and publishes nothing. What a Mac needs before its first release is listed at the top of the script. The website is `site/` plus `CHANGELOG.md`, built by `scripts/build-site.py`.
 
 ## License
 

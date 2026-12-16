@@ -7,3 +7,4 @@ dist/
 takes/
 .DS_Store
 .sentry-dsn
+__pycache__/

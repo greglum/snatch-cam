@@ -17,6 +17,8 @@ public final class SnatchController: @unchecked Sendable {
     /// it resolved to are unchanged.
     private var monitor: (session: TakeSession, key: Data, project: Int)?
     private var activeTake: (project: Project, number: Int, folder: URL)?
+    /// What the running take is made of, in numbers, for the usage statistics of its end.
+    private var takeUsage: [String: UsageEvent.Value] = [:]
     /// The stop in progress: a second caller (⌘Q during "Saving…", an auto-stop racing the button) joins it.
     private var stopTask: Task<Stopped, Error>?
     private var monitorTail: Task<Void, Never>?
@@ -109,17 +111,30 @@ public final class SnatchController: @unchecked Sendable {
 
     /// Starts a take in the current project (or `projectName`) using its scene, optionally overridden.
     /// `lead`: seconds from now to frame zero (a countdown); default half a second so every writer is open first.
-    public func start(projectName: String? = nil, scene override: Scene? = nil, lead: Double? = nil) async throws -> Started {
+    /// `by`: who asked, for usage statistics.
+    public func start(projectName: String? = nil, scene override: Scene? = nil, lead: Double? = nil, by: TakeStarter = .app) async throws -> Started {
         try lock.withLock {
             guard phase == .idle else { throw SnatchError.capture(phase == .starting ? "a take is already starting" : "already recording") }
             phase = .starting
         }
+        let asked = Date()
         do {
             let started = try await begin(projectName: projectName, scene: override, lead: lead)
             lock.withLock { phase = .recording }
+            let config = lock.withLock { session }?.config
+            let kinds = (config?.videos.map(\.source.kind) ?? []) + (config?.audios.map(\.source.kind) ?? [])
+            let made: [String: UsageEvent.Value] = [
+                "by": .word(.init(by)), "countdown": .flag(lead != nil),
+                "displays": .int(kinds.count { $0 == .display }), "cameras": .int(kinds.count { $0 == .camera }),
+                "mics": .int(kinds.count { $0 == .microphone }), "system_audio": .flag(kinds.contains(.systemAudio)),
+            ]
+            lock.withLock { takeUsage = made }
+            library.usage.count("take.started", 1, made)
+            library.usage.measure("take.start_time", Date().timeIntervalSince(asked) * 1000, .milliseconds, made)
             return started
         } catch {
             lock.withLock { phase = .idle; session = nil; activeTake = nil }
+            library.usage.count("take.start_failed", 1, ["by": .word(.init(by)), "reason": .word(.reason(error))])
             throw error
         }
     }
@@ -214,6 +229,7 @@ public final class SnatchController: @unchecked Sendable {
         do { report = try await s.stop() } catch SnatchError.cancelled(let why) {
             if let t = try? library.take(folder: take.folder.path) { _ = try? library.trash(take: t) }
             else { try? FileManager.default.removeItem(at: take.folder) }
+            library.usage.count("take.cancelled", 1, lock.withLock { takeUsage })
             throw SnatchError.cancelled(why)
         }
         // The files are safe either way; a take the library could not index is said so, not silently missing from lists.
@@ -223,6 +239,10 @@ public final class SnatchController: @unchecked Sendable {
             seconds = (try? TakeManifest.load(take.folder))?.durationSeconds
             problems.append("The take is saved but could not be added to the library (\(error)); run a rescan")
         }
+        var made = lock.withLock { takeUsage }
+        made["problems"] = .int(problems.count)
+        library.usage.count("take.finished", 1, made)
+        if let seconds { library.usage.measure("take.duration", seconds, .seconds, made) }
         return Stopped(project: take.project.name, take: take.number, folder: take.folder.path,
                        durationSeconds: seconds, problems: problems, report: report)
     }
@@ -328,8 +348,11 @@ public final class SnatchController: @unchecked Sendable {
     public func recoverAll() async -> Recovery.Summary {
         let takes = interruptedTakes()
         let projects = Dictionary(takes.map { ($0.folder, $0.project) }, uniquingKeysWith: { a, _ in a })
-        return await Recovery.recover(takes.map(\.folder), after: { [library] t in
+        let summary = await Recovery.recover(takes.map(\.folder), after: { [library] t in
             if let p = projects[t] { _ = try? library.indexTake(folder: t, project: p) }
         })
+        library.usage.count("take.recovered", summary.recovered.count)
+        library.usage.count("take.recovery_failed", summary.failed.count)
+        return summary
     }
 }

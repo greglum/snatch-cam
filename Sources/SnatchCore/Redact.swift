@@ -101,6 +101,15 @@ extension Redact {
 public enum TelemetryConfig {
     /// UserDefaults key of the Settings switch (true = send nothing).
     public static let disabledKey = "telemetryDisabled"
+    /// The same for usage statistics. Not set: follows the switch above, so someone who had turned reporting off
+    /// before statistics existed stays out of them.
+    public static let usageDisabledKey = "usageDisabled"
+    /// The user has seen what is counted, and the switch for it. No statistics before that.
+    public static let usageNoticeKey = "usageNoticeSeen"
+
+    public static func usageOn(_ d: UserDefaults) -> Bool { !(d.object(forKey: usageDisabledKey) as? Bool ?? d.bool(forKey: disabledKey)) }
+    /// Whether statistics may be sent now.
+    public static func usageAllowed(_ d: UserDefaults) -> Bool { d.bool(forKey: usageNoticeKey) && usageOn(d) }
     public static let localDSN = "http://local@localhost:8969/0"
     public static let localSpotlight = "http://localhost:8969/stream"
 
