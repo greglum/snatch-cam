@@ -12,6 +12,8 @@ public struct VideoSpec: Sendable {
     public var fps: Double
     public var bitrate: Int
     public var tenBit: Bool
+    /// The frames have the sRGB curve (screens), not a camera's Rec. 709 one. The file must say which.
+    public var sRGB = false
     public init(width: Int, height: Int, fps: Double, bitrate: Int, tenBit: Bool) {
         self.width = width; self.height = height; self.fps = fps; self.bitrate = bitrate; self.tenBit = tenBit
     }
@@ -93,7 +95,7 @@ public final class VideoFileWriter: @unchecked Sendable {
             AVVideoCompressionPropertiesKey: compression as Any,
             AVVideoColorPropertiesKey: [
                 AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
-                AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
+                AVVideoTransferFunctionKey: spec.sRGB ? AVVideoTransferFunction_IEC_sRGB : AVVideoTransferFunction_ITU_R_709_2,
                 AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2,
             ],
         ])

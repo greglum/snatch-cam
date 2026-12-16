@@ -83,7 +83,9 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @u
         cfg.minimumFrameInterval = CMTime(value: 1, timescale: fps)
         cfg.pixelFormat = tenBit ? kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
         cfg.colorMatrix = CGDisplayStream.yCbCrMatrix_ITU_R_709_2
-        cfg.colorSpaceName = CGColorSpace.itur_709
+        // Not itur_709: macOS writes that with a gamma of about 2.4 and plays a Rec. 709 file back at about 1.96, so greys
+        // came out too light (128 was shown as 146). sRGB has one curve, and its values are the ones on the screen.
+        cfg.colorSpaceName = CGColorSpace.sRGB
         cfg.queueDepth = 8
         cfg.showsCursor = true
         cfg.capturesAudio = false
@@ -120,11 +122,22 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @u
               let pb = sb.imageBuffer else { return }
         _stats.mutate { $0.framesDelivered += 1 }
         _firstFrameAt.mutate { if $0 == nil { $0 = HostClock.now() } }
+        Self.label(pb)
         let frame = copyOut(pb) ?? pb
         _latestPublic.mutate { $0 = frame }
         // Slots strictly before this frame's time get the previous image.
         emit(upTo: sb.presentationTimeStamp - CMTime(value: 1, timescale: 1_000_000))
         latest = frame
+    }
+
+    /// Says what the pixels are. ScreenCaptureKit labels its 8-bit frames Rec. 709 even when they were asked for, and are,
+    /// in sRGB, and its 10-bit ones not at all; the encoder converts from whatever the label says.
+    static func label(_ pb: CVPixelBuffer) {
+        CVBufferSetAttachment(pb, kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_709_2, .shouldPropagate)
+        CVBufferSetAttachment(pb, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_sRGB, .shouldPropagate)
+        if CVPixelBufferIsPlanar(pb) {
+            CVBufferSetAttachment(pb, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2, .shouldPropagate)
+        }
     }
 
     /// Copies a frame out of ScreenCaptureKit's small buffer pool (GPU blit) so encoder stalls never starve capture.
