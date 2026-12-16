@@ -238,8 +238,10 @@ public enum Recovery {
     /// Rewrites a fragmented movie as a finished one (passthrough). Returns its duration.
     static func finalizeMovie(_ url: URL) async throws -> Double {
         let fm = FileManager.default
+        if fm.fileExists(atPath: url.path), ExternalMedia.fileSize(url) == 0 { throw NothingRecorded() }
         let asset = AVURLAsset(url: url)
-        guard let duration = try? await asset.load(.duration).seconds, duration > 0 else { throw NothingRecorded() }
+        let duration = try await asset.load(.duration).seconds
+        guard duration.isFinite, duration > 0 else { throw NothingRecorded() }
         guard let export = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetPassthrough) else {
             throw SnatchError.writer("cannot create passthrough export")
         }
