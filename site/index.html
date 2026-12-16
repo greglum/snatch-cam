@@ -5,15 +5,12 @@
     <div class="get">{{download}}<button class="button ghost" id="watch" type="button" hidden>Watch it work <svg viewBox="0 0 40 24" width="40" height="24" aria-hidden="true"><path d="M9 2H3v20h6M31 2h6v20h-6" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M15 6v12l11-6z" fill="currentColor"/></svg></button></div>
     {{note}}
   </div>
-  <div class="finder icon"><i></i><img src="icon.webp" width="704" height="704" alt="Snatch Cam icon: a camera lens under torn yellow SNATCH tape"></div>
-</div></section>
-
-<section class="wrap film">
   <div class="finder player"><i></i>
     <video id="film" src="walkthrough.mp4" poster="walkthrough.webp" width="1920" height="1080" preload="metadata" playsinline controls aria-label="A 51 second walkthrough of Snatch Cam: pick your screens, cameras and mics, hit record once, get a file for each one, search what you said, keep the good takes, give every project its own tab, bring in Insta360 clips synced by sound, and switch the cameras off until you record."></video>
     <button id="play" type="button" hidden aria-label="Play the walkthrough"><svg viewBox="0 0 24 24" width="44" height="44" aria-hidden="true"><path d="M7 3.5v17l14-8.5z" fill="currentColor"/></svg></button>
   </div>
-</section>
+</div></section>
+
 <script>
   // Without this script the video keeps the browser's own controls.
   const film = document.getElementById('film'), play = document.getElementById('play'), watch = document.getElementById('watch');
