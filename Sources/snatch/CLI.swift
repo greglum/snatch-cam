@@ -132,7 +132,7 @@ func trashTakeFiles(in dir: URL) throws {
 }
 
 func isTakeFile(_ name: String) -> Bool {
-    ["take.json", "transcript.json", "transcript.txt", "summary.md", "segments.json", ".recovery.json", ".recovery.lock"].contains(name)
+    ["take.json", "transcript.json", "transcript.txt", "summary.md", "segments.json", "activity.jsonl", "pointer.csv", ".recovery.json", ".recovery.lock"].contains(name)
         || ["mov", "wav"].contains((name as NSString).pathExtension.lowercased())
 }
 

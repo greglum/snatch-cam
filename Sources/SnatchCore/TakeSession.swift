@@ -38,6 +38,8 @@ public struct TakeConfig: Sendable {
     public var readyTimeoutSeconds = 5.0
     /// t0 is set this far in the future so every writer is open before the first sample that counts arrives.
     public var originLeadSeconds = 0.5
+    /// Whether the windows, clicks and pointer on the recorded screens are saved with the take (see `ActivityMode`).
+    public var activity = ActivityMode.on
     public init(folder: URL) { self.folder = folder }
 
     /// Which device each output is using. Two configs of one scene differ in this when a device came or went.
@@ -153,6 +155,8 @@ public final class TakeSession: @unchecked Sendable {
     private struct Writers {
         var video: [String: VideoFileWriter] = [:]
         var wavs: [String: WavWriter] = [:]
+        var activity: ActivityRecorder?
+        var activityProblem: String?
     }
     /// Counters as they stood at frame zero. The captures usually ran (monitoring) long before the take, and their
     /// counters are cumulative: the take's report is the difference.
@@ -323,7 +327,7 @@ public final class TakeSession: @unchecked Sendable {
 
     /// Starts writing the take (into `folder`, or the configured folder). Captures must be running. If this
     /// throws, nothing of the take is left behind and the captures keep running as before (monitoring).
-    public func beginTake(folder: URL? = nil, lead: Double? = nil) async throws {
+    public func beginTake(folder: URL? = nil, lead: Double? = nil, activity: ActivityMode? = nil) async throws {
         guard move(from: [.monitoring], to: .beginning) else {
             throw SnatchError.capture(isRecording ? "already recording" : "captures are not running")
         }
@@ -331,6 +335,7 @@ public final class TakeSession: @unchecked Sendable {
             let stale = staleSources()
             guard stale.isEmpty else { throw SnatchError.capture("\(stale.joined(separator: ", ")) stopped delivering (unplugged, asleep or taken by another app?)") }
             if let folder { lock.withLock { _config.folder = folder } }
+            if let activity { lock.withLock { _config.activity = activity } }
             do { try openTake(lead: lead ?? config.originLeadSeconds) } catch let e as LeadExceeded {
                 // The default lead was too short for this machine right now (encoders opening cold, under load). The
                 // second go is quicker (they are warm) and gets three times as long. A countdown is the user's choice.
@@ -389,6 +394,18 @@ public final class TakeSession: @unchecked Sendable {
                 let url = config.folder.appendingPathComponent("\(a.name).wav")
                 w.wavs[a.name] = WavWriter(url: url, origin: origin, timeReferenceSeconds: origin.timeReferenceSeconds(rate: rate))
                 files.append(.init(name: url.lastPathComponent, kind: "audio", source: a.source))
+            }
+
+            // Extra: a take goes on without it.
+            if config.activity != .off, !c.screens.isEmpty {
+                let movies = c.screens.compactMap { s -> ActivityMovie? in
+                    switch s.capture.target {
+                    case .display(let id, let area): ActivityMovie(name: s.name, kind: .display, width: s.size.0, height: s.size.1, id: id, area: area)
+                    case .window(let id): ActivityMovie(name: s.name, kind: .window, width: s.size.0, height: s.size.1, id: id)
+                    }
+                }
+                do { w.activity = try ActivityRecorder(folder: config.folder, origin: origin.host, movies: movies, titles: config.activity == .on) }
+                catch { w.activityProblem = Redact.describe(error) }
             }
 
             var m = TakeManifest(status: "recording", startedAt: origin.wall, startTimecode: origin.timecodeString(rate: rate),
@@ -453,6 +470,7 @@ public final class TakeSession: @unchecked Sendable {
         c.tap?.tap.detach()
         for v in w.video.values { v.cancel() }
         for a in w.wavs.values { a.cancel() }
+        w.activity?.discard()
         try? FileManager.default.removeItem(at: folder.appendingPathComponent("take.json"))
         // The folder too, if this take made it and nothing else is in it.
         if (try? FileManager.default.contentsOfDirectory(atPath: folder.path))?.isEmpty == true { try? FileManager.default.removeItem(at: folder) }
@@ -515,6 +533,7 @@ public final class TakeSession: @unchecked Sendable {
         // A last reading, so problems still active at the stop are in the report.
         healthLock.withLock { _ = computeHealth() }
 
+        let activityProblem = w.activity?.finish(at: end) ?? w.activityProblem
         for s in c.screens { await s.capture.stop(at: end) }
         await drainTail(c, w, until: end)
         for d in c.cameras.values { d.stop() }
@@ -604,6 +623,7 @@ public final class TakeSession: @unchecked Sendable {
             }
         }
 
+        if let why = activityProblem { report.problems.append("The screen activity (windows, clicks) is incomplete (\(why))") }
         report.problems += seenWarnings.value.map(\.text)
         // Not under `lock`: the window reads this session twelve times a second, and a slow drive would hold it up.
         let saved: Result<Void, Error> = manifestLock.withLock {

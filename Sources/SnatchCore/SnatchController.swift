@@ -112,14 +112,14 @@ public final class SnatchController: @unchecked Sendable {
     /// Starts a take in the current project (or `projectName`) using its scene, optionally overridden.
     /// `lead`: seconds from now to frame zero (a countdown); default half a second so every writer is open first.
     /// `by`: who asked, for usage statistics.
-    public func start(projectName: String? = nil, scene override: Scene? = nil, lead: Double? = nil, by: TakeStarter = .app) async throws -> Started {
+    public func start(projectName: String? = nil, scene override: Scene? = nil, lead: Double? = nil, activity: ActivityMode? = nil, by: TakeStarter = .app) async throws -> Started {
         try lock.withLock {
             guard phase == .idle else { throw SnatchError.capture(phase == .starting ? "a take is already starting" : "already recording") }
             phase = .starting
         }
         let asked = Date()
         do {
-            let started = try await begin(projectName: projectName, scene: override, lead: lead)
+            let started = try await begin(projectName: projectName, scene: override, lead: lead, activity: activity)
             lock.withLock { phase = .recording }
             let config = lock.withLock { session }?.config
             let kinds = (config?.videos.map(\.source.kind) ?? []) + (config?.audios.map(\.source.kind) ?? [])
@@ -139,7 +139,7 @@ public final class SnatchController: @unchecked Sendable {
         }
     }
 
-    private func begin(projectName: String?, scene override: Scene?, lead: Double?) async throws -> Started {
+    private func begin(projectName: String?, scene override: Scene?, lead: Double?, activity: ActivityMode?) async throws -> Started {
         guard let project = try projectName.map({ try library.findProject($0) }) ?? library.currentProject() else {
             throw SnatchError.notFound(projectName.map { "project \"\($0)\"" } ?? "no current project; create one first")
         }
@@ -167,7 +167,7 @@ public final class SnatchController: @unchecked Sendable {
                 if reused == nil { try await s.startCaptures() }
                 // Published only now: the ticker reads frames and meters from it, and they exist.
                 lock.withLock { session = s }
-                try await s.beginTake(folder: folder, lead: lead)
+                try await s.beginTake(folder: folder, lead: lead, activity: activity ?? library.activityMode)
             } catch {
                 // The take is off; the captures need not be. Healthy ones go back to monitoring (previews stay up),
                 // anything else is closed: never a camera left open with nothing holding it, or one that monitoring
