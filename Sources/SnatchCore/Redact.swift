@@ -170,7 +170,7 @@ public enum TelemetryConfig {
         switch e {
         case .notFound, .permission, .cancelled: return true
         case .capture(let s):
-            return ["already exists", "already holds project", "invalid project name", "already recording", "not recording", "no sources", "base URL", "is in use by", "already queued", "being transcribed"].contains { s.contains($0) }
+            return ["already exists", "already holds project", "invalid project name", "already recording", "not recording", "no sources", "base URL", "is in use by", "it was disconnected", "it is switched off", "already queued", "being transcribed"].contains { s.contains($0) }
         case .writer: return false
         }
     }

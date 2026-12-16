@@ -1988,6 +1988,18 @@ struct LanguageSpy: TranscriptionProvider {
     #expect(TelemetryConfig.isReportable(problem: "at 0:12: SCREEN: 4 frames dropped"))
 }
 
+/// A camera that opens but sends nothing: the error says why when macOS knows, and only the unexplained is reported.
+@Test func aSilentCameraSaysWhy() {
+    func why(_ failure: String? = nil, connected: Bool = true, suspended: Bool = false, inUse: Bool = false, camera: String? = "1920×1080 at 30 fps, usb") -> String {
+        DeviceCapture.whySilent(failure: failure, connected: connected, suspended: suspended, inUse: inUse, camera: camera)
+    }
+    func reported(_ s: String) -> Bool { !TelemetryConfig.isExpected(SnatchError.capture("no samples after 5.0s from CAMERA 2: \(s)")) }
+    #expect(!reported(why(connected: false)) && !reported(why(suspended: true)) && !reported(why(inUse: true)))
+    #expect(why("capture stopped (runtime error)") == "capture stopped (runtime error)" && reported(why("capture stopped (runtime error)")))
+    #expect(why().contains("opened as 1920×1080 at 30 fps, usb") && reported(why()))
+    #expect(!why(camera: nil).contains("camera"))
+}
+
 @Test func takeProblemsAreReportedByKind() {
     let kind = TelemetryConfig.kind(problem:)
     #expect(kind("at 0:00: Disk: only 0 minutes of recording left") == "only # minutes of recording left")

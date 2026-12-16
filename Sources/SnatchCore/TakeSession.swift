@@ -777,11 +777,10 @@ public final class TakeSession: @unchecked Sendable {
             // System audio is not awaited: the tap only delivers while something plays; silence is generated instead.
             if waiting.isEmpty { return }
             if Date() > deadline {
-                var hint = ""
-                if waiting.contains(where: { c.cameras[$0] != nil }) {
-                    hint = ". A camera that sends nothing is usually in use by another app, a virtual camera whose app isn't running, or a built-in camera with the lid closed"
+                let reasons = waiting.sorted().map { name in
+                    (c.cameras[name]?.whySilent(video: true) ?? c.mics[name]?.whySilent(video: false)).map { "\(name): \($0)" } ?? name
                 }
-                throw SnatchError.capture("no samples from \(waiting.sorted().joined(separator: ", ")) after \(timeout)s\(hint)")
+                throw SnatchError.capture("no samples after \(timeout)s from \(reasons.joined(separator: "; "))")
             }
             try await Task.sleep(for: .milliseconds(20))
         }
