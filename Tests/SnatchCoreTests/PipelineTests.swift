@@ -183,6 +183,52 @@ private func grayFrame(_ w: Int, _ h: Int) -> CVPixelBuffer {
     #expect(tc.count == 1)
 }
 
+/// What an Apple player shows for the middle pixel of a movie made of `frame`, in sRGB.
+private func shown(_ frame: CVPixelBuffer, tenBit: Bool) async throws -> (pixel: [Int], transfer: String?, matrix: String?) {
+    let url = tempDir().appendingPathComponent("SCREEN.mov")
+    let o = origin(hour: 10)
+    var spec = VideoSpec(width: 320, height: 240, fps: 30, bitrate: 10_000_000, tenBit: tenBit)
+    spec.codec = .proresLT; spec.sRGB = true
+    let w = try VideoFileWriter(url: url, spec: spec, audioTracks: [], origin: o)
+    for i in 0..<30 { w.appendVideo(frame, at: o.host + CMTime(value: CMTimeValue(i), timescale: 30)) }
+    _ = try await w.finish(at: o.host + CMTime(value: 1, timescale: 1))
+    let asset = AVURLAsset(url: url)
+    let format = try #require(try await asset.loadTracks(withMediaType: .video).first?.load(.formatDescriptions).first)
+    let image = try await AVAssetImageGenerator(asset: asset).image(at: CMTime(value: 1, timescale: 2)).image
+    var px = [UInt8](repeating: 0, count: 4)
+    let ctx = try #require(CGContext(data: &px, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    ctx.draw(image, in: CGRect(x: -160, y: -120, width: 320, height: 240))
+    func ext(_ k: CFString) -> String? { CMFormatDescriptionGetExtension(format, extensionKey: k) as? String }
+    return (px[0..<3].map(Int.init), ext(kCMFormatDescriptionExtension_TransferFunction), ext(kCMFormatDescriptionExtension_YCbCrMatrix))
+}
+
+/// Screen recordings looked washed out: 128 on the screen played back as 146.
+@Test func screenGreysPlayBackAsTheyWere() async throws {
+    let frame = grayFrame(320, 240)   // video level 128 = sRGB 130
+    // ScreenCaptureKit's own label for 8-bit frames, though they hold sRGB values.
+    CVBufferSetAttachment(frame, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_ITU_R_709_2, .shouldPropagate)
+    ScreenCapture.label(frame)
+    let r = try await shown(frame, tenBit: false)
+    #expect(r.transfer == kCMFormatDescriptionTransferFunction_sRGB as String)
+    #expect(r.pixel.allSatisfy { abs($0 - 130) <= 3 }, "\(r.pixel)")
+}
+
+/// 10-bit screens are captured in RGB: the encoder has to turn that into the matrix the file names.
+@Test func tenBitScreenColoursPlayBackAsTheyWere() async throws {
+    var pb: CVPixelBuffer?
+    CVPixelBufferCreate(nil, 320, 240, kCVPixelFormatType_ARGB2101010LEPacked, [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &pb)
+    let frame = try #require(pb)
+    CVPixelBufferLockBaseAddress(frame, [])
+    let orange: UInt32 = 3 << 30 | 802 << 20 | 321 << 10 | 160   // 200/80/40 in 10 bits
+    let row = CVPixelBufferGetBytesPerRow(frame) / 4, px = CVPixelBufferGetBaseAddress(frame)!.assumingMemoryBound(to: UInt32.self)
+    for i in 0..<row * 240 { px[i] = orange }
+    CVPixelBufferUnlockBaseAddress(frame, [])
+    ScreenCapture.label(frame)
+    let r = try await shown(frame, tenBit: true)
+    #expect(r.matrix == kCMFormatDescriptionYCbCrMatrix_ITU_R_709_2 as String)
+    #expect(zip(r.pixel, [200, 80, 40]).allSatisfy { abs($0 - $1) <= 3 }, "\(r.pixel)")
+}
+
 @Test func movieWriterRefusesAZeroFrameRate() {
     let url = tempDir().appendingPathComponent("X.mov")
     #expect(throws: (any Error).self) {

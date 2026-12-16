@@ -368,6 +368,7 @@ public final class TakeSession: @unchecked Sendable {
                 } else if let s = c.screens.first(where: { $0.name == v.name }) {
                     spec = VideoSpec(width: s.size.0, height: s.size.1, fps: screenNTSC ? Double(v.fps) * 1000 / 1001 : Double(v.fps),
                                      bitrate: v.bitrate, tenBit: s.capture.tenBit)
+                    spec.sRGB = true
                 } else { continue }
                 spec.codec = v.codec
                 specs.append((v, spec))
