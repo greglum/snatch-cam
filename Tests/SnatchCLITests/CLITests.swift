@@ -92,3 +92,15 @@ private final class CLI {
 @Test func driftSelfTestFailsOutsideItsLimits() throws {
     #expect(try CLI()("selftest-drift", "--ppm", "60").status == 0)
 }
+
+@Test func configHideSelfPersistsAndValidates() throws {
+    let snatch = try CLI()
+    #expect(try snatch("config").out.contains("hide self:     off"))
+    let on = try snatch("config", "hide-self", "on")
+    #expect(on.status == 0 && on.out.contains("hide self: on"))
+    #expect(try snatch("config").out.contains("hide self:     on"))
+    let off = try snatch("config", "hide-self", "off")
+    #expect(off.status == 0 && off.out.contains("hide self: off"))
+    #expect(try snatch("config", "hide-self", "maybe").status == 1)
+    #expect(try snatch("record", "--hide-self", "--no-hide-self").status == 1)
+}

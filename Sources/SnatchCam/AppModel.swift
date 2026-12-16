@@ -235,6 +235,16 @@ final class AppModel {
         set { withMutation(keyPath: \.activityMode) { do { try library.setActivityMode(newValue) } catch { fail(error, "settings") } } }
     }
 
+    /// Settings › Recording. Leaves Snatch Cam's own windows out of display and area captures (and previews).
+    var hideSelf: Bool {
+        get { access(keyPath: \.hideSelf); return library.hideSelf }
+        set {
+            guard newValue != library.hideSelf else { return }
+            withMutation(keyPath: \.hideSelf) { do { try library.setHideSelf(newValue) } catch { fail(error, "settings") } }
+            Task { await restartMonitoring() }
+        }
+    }
+
     /// Settings › Agents. Off: no listener and no endpoint file, so nothing else on this Mac can drive the recorder
     /// (or fetch preview frames) with the app's camera, microphone and screen permissions.
     var mcpEnabled: Bool = UserDefaults.standard.object(forKey: "mcpServer") as? Bool ?? true {

@@ -26,7 +26,7 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @u
         case window(CGWindowID)
 
         /// What to capture, and which part of it (in points).
-        func filter() async throws -> (SCContentFilter, part: CGRect?) {
+        func filter(excludeSelf: Bool = false) async throws -> (SCContentFilter, part: CGRect?) {
             switch self {
             case .display(let id, let area):
                 let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
@@ -34,7 +34,11 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @u
                     throw SnatchError.notFound("the display is asleep or disconnected (id \(id))")
                 }
                 let k = SourceCatalog.pixelsPerPoint(id)
-                return (SCContentFilter(display: display, excludingWindows: []),
+                let excluded = excludeSelf ? content.applications.filter { ScreenCapture.isSelfProcess($0.processID, bundleID: $0.bundleIdentifier) } : []
+                let filter = excluded.isEmpty
+                    ? SCContentFilter(display: display, excludingWindows: [])
+                    : SCContentFilter(display: display, excludingApplications: excluded, exceptingWindows: [])
+                return (filter,
                         area.map { CGRect(x: Double($0.x) / k, y: Double($0.y) / k, width: Double($0.width) / k, height: Double($0.height) / k) })
             case .window(let id):
                 let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
@@ -51,10 +55,22 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @u
         }
     }
 
+    public static let appBundleID = "com.snatchcam.app"
+    public static let cliBundleID = "com.snatchcam.cli"
+
+    /// True for Snatch Cam itself (the bundled app, or this process when running an unbundled dev build of the app).
+    static func isSelfProcess(_ pid: pid_t, bundleID: String?, selfPID: pid_t = getpid(), selfBundleID: String? = Bundle.main.bundleIdentifier) -> Bool {
+        if bundleID == appBundleID { return true }
+        if pid == selfPID, selfBundleID != cliBundleID { return true }
+        return false
+    }
+
     public let target: Target
     public let width: Int
     public let height: Int
     public let fps: Int32
+    /// Whether Snatch Cam's own windows are left out of display captures.
+    public let excludeSelf: Bool
     /// Exact slot length: 1/fps, or 1001/(fps·1000) to match an NTSC-rate camera (29.97, 59.94).
     public let frameDuration: CMTime
     let queue = DispatchQueue(label: "screen.capture", qos: .userInteractive)
@@ -93,13 +109,13 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @u
 
     /// Whether frames are 10-bit. Asked for at init; false on Intel, and after `start` if the stream would only start in 8-bit.
     public private(set) var tenBit: Bool
-    public init(_ target: Target, width: Int, height: Int, fps: Int32 = 60, ntsc: Bool = false, tenBit: Bool = true) {
-        self.target = target; self.width = width; self.height = height; self.fps = fps; self.tenBit = tenBit && Self.canKeepUpInTenBit
+    public init(_ target: Target, width: Int, height: Int, fps: Int32 = 60, ntsc: Bool = false, tenBit: Bool = true, excludeSelf: Bool = false) {
+        self.target = target; self.width = width; self.height = height; self.fps = fps; self.excludeSelf = excludeSelf; self.tenBit = tenBit && Self.canKeepUpInTenBit
         frameDuration = ntsc ? CMTime(value: 1001, timescale: fps * 1000) : CMTime(value: 1, timescale: fps)
     }
 
     public func start() async throws {
-        let (filter, part) = try await target.filter()
+        let (filter, part) = try await target.filter(excludeSelf: excludeSelf)
         do {
             try await start(filter, part, tenBit: tenBit)
         } catch where tenBit {
@@ -257,4 +273,10 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @u
         let why = ns.domain == SCStreamErrorDomain && ns.code == -3817 ? "screen sharing was stopped from the menu bar" : "screen capture stopped (\(ns.localizedDescription))"
         _failure.mutate { if $0 == nil { $0 = why } }
     }
+}
+
+extension Library {
+    /// Whether Snatch Cam's own windows are left out of display and area recordings.
+    public var hideSelf: Bool { (try? setting("hide_self")) == "on" }
+    public func setHideSelf(_ on: Bool) throws { try setSetting("hide_self", on ? "on" : "off") }
 }

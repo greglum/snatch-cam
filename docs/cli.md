@@ -58,7 +58,8 @@ After a take, `snatch record` transcribes it and writes a title, like the app. A
 
 ### Recording
 
-- `snatch record [--seconds N] [--project NAME] [OPTIONS] [--no-post] [--no-activity]`: record a take in the current project. Options given here change this take only.
+- `snatch record [--seconds N] [--project NAME] [OPTIONS] [--no-post] [--no-activity] [--hide-self | --no-hide-self]`: record a take in the current project. Options given here change this take only.
+- `snatch config hide-self on|off`: leave Snatch Cam's own windows out of display and area recordings (and previews).
 - `snatch record --out DIR [--seconds N] OPTIONS`: record into a folder, outside any project. It is not transcribed. It refuses a folder that already holds a take, unless you add `--force`, which moves the old files to the Trash.
 - `snatch preview screen|camera|NAME [--out FILE]`: save a JPEG of what a source sees now.
 

@@ -26,6 +26,13 @@ struct SettingsView: View {
                         }
                         Text("Devices are already rolling during the countdown; the take starts exactly when it reaches zero and the previews turn red.")
                             .font(Theme.ui(11)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+                        Toggle(isOn: Binding(get: { model.hideSelf }, set: { model.hideSelf = $0 })) {
+                            Text("Hide Snatch Cam from screen recordings").font(Theme.ui(12))
+                        }
+                        .toggleStyle(.switch).controlSize(.small)
+                        .padding(.top, 4)
+                        Text("Leaves Snatch Cam's own windows out of display and area recordings, and out of their previews.")
+                            .font(Theme.ui(11)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
                         HStack(spacing: 8) {
                             Text("New projects go in").font(Theme.ui(12))
                             Text((projectsFolder.path as NSString).abbreviatingWithTildeInPath).font(Theme.mono(11)).foregroundStyle(Theme.muted)
