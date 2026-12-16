@@ -22,6 +22,8 @@ public struct DriftStats: Codable, Sendable {
     public var droppedFrames = 0
     /// Frames of long gaps skipped over (output timestamps jump; writers fill them with silence).
     public var skippedFrames = 0
+    /// Both of those in seconds (the frames are the device's, whose rate isn't always 48 kHz). Not in older takes.
+    public var missingSeconds: Double?
 
     /// These stats with the counters of `earlier` added: a stream that had to start a new corrector part way
     /// (system audio after the output device changed) keeps counting from where the old one stopped, so the take's
@@ -34,7 +36,16 @@ public struct DriftStats: Codable, Sendable {
         s.insertedFrames += earlier.insertedFrames
         s.droppedFrames += earlier.droppedFrames
         s.skippedFrames += earlier.skippedFrames
+        if missingSeconds != nil || earlier.missingSeconds != nil { s.missingSeconds = (missingSeconds ?? 0) + (earlier.missingSeconds ?? 0) }
         return s
+    }
+
+    /// What a take's report says about a mic that lost or repeated sound; nil when it did neither.
+    func problem(mic: String) -> String? {
+        guard discontinuities > 0 else { return nil }
+        let places = "in \(discontinuities) place\(discontinuities == 1 ? "" : "s")"
+        guard let gone = missingSeconds, gone > 0.001 else { return "\(mic): the device repeated some sound \(places) (removed)" }
+        return String(format: "%@: %.2f s of sound was missing %@ (filled with silence)", mic, gone, places)
     }
 }
 
@@ -174,10 +185,12 @@ public final class DriftCorrector {
                 readPos += Double(skipped)
                 outCount += Int64((miss * sampleRate).rounded())
                 stats.skippedFrames += skipped
+                stats.missingSeconds = (stats.missingSeconds ?? 0) + miss
             } else if miss > 0 {
                 ring.append(contentsOf: repeatElement(0, count: n * channels))
                 inputEnd += Int64(n)
                 stats.insertedFrames += n
+                stats.missingSeconds = (stats.missingSeconds ?? 0) + miss
             } else {
                 let drop = min(n, frames)
                 input = input.dropFirst(drop * channels)
