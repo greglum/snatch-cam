@@ -246,6 +246,23 @@ private func shown(_ frame: CVPixelBuffer, tenBit: Bool) async throws -> (pixel:
     #expect(abs(try await AVURLAsset(url: url).load(.duration).seconds - 2) < 0.05)
 }
 
+@Test(arguments: [48_024.0, 47_976.0]) func driftCorrectorKeepsHostTimeAcrossLongGaps(rate: Double) throws {
+    let dc = try DriftCorrector(channels: 1)
+    let block = [Float](repeating: 0.5, count: 480)
+    // Let the fit settle for ten seconds on a device running 500 ppm fast or slow.
+    for i in 0..<1_000 {
+        _ = dc.process(floatBuffer(block, pts: Double(i * block.count) / rate))
+    }
+    let resume = Double(1_000 * block.count) / rate + 120
+    let first = try #require(dc.process(floatBuffer(block, pts: resume)))
+    for i in 1..<100 {
+        _ = dc.process(floatBuffer(block, pts: resume + Double(i * block.count) / rate))
+    }
+    #expect(abs(first.presentationTimeStamp.seconds - resume) < 0.001)
+    #expect(dc.stats.discontinuities == 1)
+    #expect(dc.stats.droppedFrames == 0)
+}
+
 /// The sound output can run at any rate; system audio is recorded at 48 kHz, in tune and in place.
 @Test(arguments: [44_100.0, 48_000, 96_000, 24_000, 192_000]) func driftCorrectorConvertsTheRate(rate: Double) throws {
     let dc = try DriftCorrector(sampleRate: 48_000, inputRate: rate, channels: 1)

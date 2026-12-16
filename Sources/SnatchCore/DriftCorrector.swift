@@ -167,13 +167,13 @@ public final class DriftCorrector {
             if miss > Self.maxInsertSeconds {
                 // Long gap (e.g. a process tap that was idle): jump both timelines instead of buffering zeros.
                 // The output PTS jumps too; writers fill the hole with silence.
-                let ratio = step / (1 + slope * inputRate)
-                inputEnd += Int64(n)
+                let skipped = Int((miss / (1 / inputRate + slope)).rounded())
+                inputEnd += Int64(skipped)
                 ring.removeAll(keepingCapacity: true)
                 ringBase = inputEnd
-                readPos += Double(n)
-                outCount += Int64((Double(n) / ratio).rounded())
-                stats.skippedFrames += n
+                readPos += Double(skipped)
+                outCount += Int64((miss * sampleRate).rounded())
+                stats.skippedFrames += skipped
             } else if miss > 0 {
                 ring.append(contentsOf: repeatElement(0, count: n * channels))
                 inputEnd += Int64(n)
