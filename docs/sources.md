@@ -45,6 +45,12 @@ To lay a window over something else in your editor, click **⋯** next to the wi
 
 The movie is then HEVC with alpha, in 8-bit color, so this isn't offered for H.264 or ProRes. Not every editor reads transparency in HEVC: try a short take in yours first.
 
+### The sharing icon
+
+While a window is recorded, macOS covers its red, yellow and green buttons with a sharing icon, and the icon is in the movie too. To hide it, click **⋯** next to the window and set **Icon** to **Cover**. Snatch Cam then paints the three buttons back while it records. There is nothing to wait for afterwards.
+
+It only changes that spot, and only while the icon is there. The painted buttons always look the same: they don't react to the pointer, and a pointer on top of them is hidden. What was under them can't be brought back later, so this is off unless you turn it on.
+
 ### File names
 
 Files are named after what they record: `SCREEN.mov`, `SCREEN 2.mov`, `AREA.mov`, a window after its app (`SAFARI.mov`), `TALKING HEAD.mov` for the first camera, `CAMERA 2.mov`, `MIC.wav`, `MIC 2.wav` and `SYSTEM.wav`. Rename any of them in its **⋯** settings.

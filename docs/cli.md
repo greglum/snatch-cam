@@ -111,6 +111,7 @@ These work with `snatch scene set` and `snatch record`.
 | `--screen-mbps`, `--camera-mbps` | Bitrate in megabits a second. |
 | `--screen-8bit`, `--screen-10bit` | Bit depth of screen recordings. |
 | `--window-transparent`, `--no-window-transparent` | Keep a window's rounded corners [transparent](sources.md#transparent-corners), or black. |
+| `--window-cover-icon`, `--no-window-cover-icon` | Paint a window's buttons [over the sharing icon](sources.md#the-sharing-icon), or leave it. |
 | `--screen-name`, `--camera-name`, `--mic-name` | Rename the first display, camera or mic's file. |
 
 ## For scripts

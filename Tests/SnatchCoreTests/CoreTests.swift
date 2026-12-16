@@ -1589,6 +1589,10 @@ struct StubbornSummarizer: Summarizer {
     // Another Snatch Cam process: any program with our CLI's name will do.
     let cli = tempDir().appendingPathComponent("snatch")
     try FileManager.default.copyItem(at: URL(fileURLWithPath: "/bin/sleep"), to: cli)
+    // macOS kills a copy of one of its own programs, sometimes only after seconds, unless it is signed anew.
+    let sign = Process(); sign.executableURL = URL(fileURLWithPath: "/usr/bin/codesign"); sign.arguments = ["-f", "-s", "-", cli.path]
+    sign.standardError = FileHandle.nullDevice; try sign.run(); sign.waitUntilExit()
+    #expect(sign.terminationStatus == 0)
     let other = Process(); other.executableURL = cli; other.arguments = ["60"]; try other.run()
     defer { other.terminate() }
     // A pid that existed and is gone.
@@ -2086,6 +2090,22 @@ private func screen(_ id: String, _ name: String, _ detail: String) -> SourceInf
     try s.apply(["screen_codec": "h264"], catalog: [w, d])
     #expect(try recorded(s) == [false])
     #expect(throws: SnatchError.self) { try s.apply(["window_transparent": true], catalog: [w, d]) }
+}
+
+@Test func onlyWindowsHaveTheirSharingIconCovered() throws {
+    let w = window("10", "Safari", "Docs"), d = screen("1", "BenQ", "3840×2560")
+    var s = Scene()
+    #expect(throws: SnatchError.self) { try s.apply(["window_cover_icon": true], catalog: [w, d]) }   // no window
+    try s.apply(["window": "Docs", "display": "BenQ"], catalog: [w, d])
+    let before = s.fingerprint
+    #expect(!String(decoding: before, as: UTF8.self).contains("coverIcon"))
+    try s.apply(["window_cover_icon": true], catalog: [w, d])
+    #expect(s.fingerprint != before)
+    let saved = try JSONDecoder().decode(Scene.self, from: JSONEncoder().encode(s))
+    let videos = try saved.makeConfig(folder: tempDir(), catalog: [w, d]).0.videos
+    #expect(videos.allSatisfy { $0.coverIcon == ($0.source.kind == .window) } && videos.count == 2)
+    try s.apply(["window_cover_icon": false], catalog: [w, d])
+    #expect(s.fingerprint == before)
 }
 
 /// A window is found again by its app and title. Never by a guess: it would record something nobody chose.

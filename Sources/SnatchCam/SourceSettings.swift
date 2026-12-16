@@ -192,6 +192,15 @@ struct SourceSettings: View {
                     .font(Theme.ui(11)).foregroundStyle(Theme.faint).fixedSize(horizontal: false, vertical: true)
             }
         }
+        if o.kind == .window {
+            row("Icon") {
+                Segmented(options: [("Show", false), ("Cover", true)], value: o.coverIcon) { c in update { $0.coverIcon = c } }
+            }
+            if o.coverIcon {
+                Text("macOS draws an icon over the window's red, yellow and green buttons. They are painted back while recording.")
+                    .font(Theme.ui(11)).foregroundStyle(Theme.faint).fixedSize(horizontal: false, vertical: true)
+            }
+        }
         let load = model.scene.encoderLoad
         if load >= 1 {
             Label("Encoder load \(Int(load * 100))%: too much for this Mac at once. Try 2560 or 30 fps.", systemImage: "exclamationmark.triangle")
