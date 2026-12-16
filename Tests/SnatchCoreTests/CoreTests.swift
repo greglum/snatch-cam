@@ -2064,6 +2064,8 @@ private func screen(_ id: String, _ name: String, _ detail: String) -> SourceInf
     func found(_ c: [SourceInfo]) -> String? { s.resolve(catalog: c)[key]?.source.id }
     #expect(found([b, window("10", "Safari", "Another page")]) == "10")   // the same window, another title
     #expect(found([b, window("20", "Safari", "Docs, part 2")]) == "20")   // opened again
+    #expect(found([window("20", "Safari", "Docs, part 2"), window("21", "Safari", "Docs, part 2")]) == nil)   // duplicate title: no guess
+    #expect(found([window("21", "Safari", "Docs, part 2"), window("20", "Safari", "Docs, part 2")]) == nil)   // order-independent
     #expect(found([window("21", "Safari", "Start")]) == "21")             // the app's only window
     #expect(found([b, window("21", "Safari", "Start")]) == nil)           // one of several: no guess
     #expect(found([window("10", "Mail", "Docs, part 2")]) == nil)         // another app, the same number and title

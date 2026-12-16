@@ -244,7 +244,7 @@ public enum DeviceMatcher {
             // Opened again: the same app's window with the same title, or its only one. Never a guess among several, or
             // another app's: it would record something nobody chose.
             guard let app = fp.vendorModel else { return nil }
-            if let r = pick(.vendorModel, { $0.fingerprint.vendorModel == app && $0.name == fp.name }) { return r }
+            if let r = pick(.vendorModel, { $0.fingerprint.vendorModel == app && $0.name == fp.name }) { return r.2 ? nil : r }
             return pick(.fuzzyName, { $0.fingerprint.vendorModel == app }).flatMap { $0.2 ? nil : $0 }
         }
         if let vm = fp.vendorModel, !vm.isEmpty, let r = pick(.vendorModel, { $0.fingerprint.vendorModel == vm && $0.fingerprint.name == fp.name }) { return r }
