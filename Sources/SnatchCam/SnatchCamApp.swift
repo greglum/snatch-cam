@@ -37,6 +37,10 @@ struct SnatchCamApp: App {
                 Divider()
                 Button(delegate.model?.monitoringOn == false ? "Turn Monitoring On" : "Turn Monitoring Off") { delegate.model?.monitoringOn.toggle() }.keyboardShortcut("\\")
             }
+            // In place of the default item, which only says that help isn't available.
+            CommandGroup(replacing: .help) {
+                Button("Snatch Cam Help") { NSWorkspace.shared.open(URL(string: "https://snatch.camera/docs/")!) }.keyboardShortcut("?")
+            }
         }
 
         Settings { SettingsView(model: delegate.model) }
