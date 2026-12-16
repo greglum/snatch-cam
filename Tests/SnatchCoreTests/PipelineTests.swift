@@ -213,6 +213,22 @@ private func shown(_ frame: CVPixelBuffer, tenBit: Bool) async throws -> (pixel:
     #expect(r.pixel.allSatisfy { abs($0 - 130) <= 3 }, "\(r.pixel)")
 }
 
+/// 10-bit screens are captured in RGB: the encoder has to turn that into the matrix the file names.
+@Test func tenBitScreenColoursPlayBackAsTheyWere() async throws {
+    var pb: CVPixelBuffer?
+    CVPixelBufferCreate(nil, 320, 240, kCVPixelFormatType_ARGB2101010LEPacked, [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &pb)
+    let frame = try #require(pb)
+    CVPixelBufferLockBaseAddress(frame, [])
+    let orange: UInt32 = 3 << 30 | 802 << 20 | 321 << 10 | 160   // 200/80/40 in 10 bits
+    let row = CVPixelBufferGetBytesPerRow(frame) / 4, px = CVPixelBufferGetBaseAddress(frame)!.assumingMemoryBound(to: UInt32.self)
+    for i in 0..<row * 240 { px[i] = orange }
+    CVPixelBufferUnlockBaseAddress(frame, [])
+    ScreenCapture.label(frame)
+    let r = try await shown(frame, tenBit: true)
+    #expect(r.matrix == kCMFormatDescriptionYCbCrMatrix_ITU_R_709_2 as String)
+    #expect(zip(r.pixel, [200, 80, 40]).allSatisfy { abs($0 - $1) <= 3 }, "\(r.pixel)")
+}
+
 @Test func movieWriterRefusesAZeroFrameRate() {
     let url = tempDir().appendingPathComponent("X.mov")
     #expect(throws: (any Error).self) {

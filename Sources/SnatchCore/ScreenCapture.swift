@@ -81,7 +81,9 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @u
         cfg.width = width
         cfg.height = height
         cfg.minimumFrameInterval = CMTime(value: 1, timescale: fps)
-        cfg.pixelFormat = tenBit ? kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        // RGB for 10-bit: ScreenCaptureKit's 10-bit YUV is always encoded with the Rec. 601 matrix, whatever `colorMatrix`
+        // says (macOS 27), which turned pure red orange and green dull. The encoder converts it, to the matrix the file names.
+        cfg.pixelFormat = tenBit ? kCVPixelFormatType_ARGB2101010LEPacked : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
         cfg.colorMatrix = CGDisplayStream.yCbCrMatrix_ITU_R_709_2
         // Not itur_709: macOS writes that with a gamma of about 2.4 and plays a Rec. 709 file back at about 1.96, so greys
         // came out too light (128 was shown as 146). sRGB has one curve, and its values are the ones on the screen.
