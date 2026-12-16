@@ -143,7 +143,16 @@ extension View {
     /// A tooltip shown after a short hover, in its own little window by the pointer. `.help` loses its tooltip
     /// whenever SwiftUI re-renders the view (hover highlights, live meters), so the app draws its own.
     func tooltip(_ text: String) -> some View {
-        overlay(TooltipArea(text: text)).accessibilityHint(text)
+        modifier(TooltipModifier(text: text))
+    }
+}
+
+private struct TooltipModifier: ViewModifier {
+    let text: String
+    @Environment(\.snapshotting) private var snapshotting
+    func body(content: Content) -> some View {
+        // A snapshot can't draw AppKit views: it put a "can't draw this" sign over everything with a tooltip.
+        content.overlay { if !snapshotting { TooltipArea(text: text) } }.accessibilityHint(text)
     }
 }
 

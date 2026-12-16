@@ -6,6 +6,8 @@ A source is anything Snatch Cam can record: a display, a window, an area of a sc
 
 Sources are listed on the left of the window, grouped by kind. Click the circle next to a source to record it. Click it again to stop recording it. Each project remembers its own choices.
 
+Next to each screen and camera you record are the size and frame rate of its movie, with the settings it has now. Point at them for the codec and bitrate. What the display or camera itself can do is at the top of its settings (**⋯**).
+
 You can record as many of each kind as you like: two displays, three cameras, two mics. Each gets its own file.
 
 Hover a display, window or area in the list to see a red outline around it on your screen. The outline is never shown while recording, so it never ends up in a take.

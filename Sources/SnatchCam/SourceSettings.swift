@@ -11,11 +11,14 @@ struct SourceSettings: View {
     @State private var deletingPreset: EncodingPreset?
 
     var output: SceneOutput? { model.scene[key] }
+    func source(_ o: SceneOutput) -> SourceInfo { model.resolved[o.key]?.source ?? o.source }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let o = output {
-                Text(model.resolved[o.key]?.source.name ?? o.source.name).font(Theme.ui(13, .semibold)).lineLimit(2).padding(.bottom, 10)
+                Text(model.resolved[o.key]?.source.name ?? o.source.name).font(Theme.ui(13, .semibold)).lineLimit(2)
+                if o.isVideo { Text(source(o).detail).font(Theme.mono(11)).foregroundStyle(Theme.muted).padding(.top, 2) }
+                Color.clear.frame(height: 10)
                 row("Name") {
                     HStack(spacing: 4) {
                         TextField("", text: $name).textFieldStyle(.plain).font(Theme.ui(12, .medium))
@@ -177,6 +180,9 @@ struct SourceSettings: View {
             Segmented(options: sizeOptions(o), value: sizeValue(o)) { k in
                 if k >= 0 { update { $0.size = nil; $0.maxLongEdge = k == 0 ? nil : k } }
             }
+        }
+        if let r = RecordedAs(o, source: source(o)) {
+            row("") { Text("Records \(r.full)").font(Theme.ui(11)).foregroundStyle(Theme.faint).fixedSize(horizontal: false, vertical: true) }
         }
         if !o.keepsTransparency {
             row("Depth") {
