@@ -83,6 +83,8 @@ enum Telemetry {
             o.debug = env["SENTRY_DEBUG"] != nil
             o.sendDefaultPii = false
             o.tracesSampleRate = 0
+            // Closing it (the privacy switches) waits this long for unsent reports, on the main thread. Default: 2 s.
+            o.shutdownTimeInterval = 0.2
             o.enableAppHangTracking = enabled
             o.enableCrashHandler = enabled
             // Opens, how long they last, and whether they ended in a crash (Sentry's "sessions").
@@ -118,18 +120,24 @@ enum Telemetry {
         }
     }
 
-    // Device names of this Mac, by kind, for the scrubber. Refreshed off the main thread: listing devices takes a moment.
-    private static let names = Locked<[(name: String, placeholder: String)]>([])
+    // Device names of this Mac, for the scrubber. Only ever added to: an unplugged camera's name is still in the report
+    // that says it was unplugged.
+    private static let names = Locked<[String: String]>([:])
 
+    /// Called with every device list the app reads.
+    static func learnNames(_ devices: [SourceInfo]) {
+        names.mutate { for d in devices { $0[d.name] = "[\(d.kind.rawValue)]" } }
+    }
+
+    /// Off the main thread: listing devices takes a moment.
     private static func refreshNames() {
         DispatchQueue.global(qos: .utility).async {
-            var list = SourceCatalog.all().map { (name: $0.name, placeholder: "[\($0.kind.rawValue)]") }
-            if let host = Host.current().localizedName { list.append((host, "[computer]")) }
-            names.mutate { $0 = list }
+            learnNames(SourceCatalog.all())
+            if let host = Host.current().localizedName { names.mutate { $0[host] = "[computer]" } }
         }
     }
 
-    static func scrub(_ s: String) -> String { Redact.personal(s, names: names.value) }
+    static func scrub(_ s: String) -> String { Redact.personal(s, names: names.value.map { (name: $0.key, placeholder: $0.value) }) }
 
     /// Strings anywhere inside an extras or breadcrumb value.
     static func scrub(_ v: Any) -> Any {
@@ -141,13 +149,9 @@ enum Telemetry {
         }
     }
 
-    // A modal alert or file panel is waiting for the user, not hanging.
+    // A modal alert is waiting for the user, not hanging.
     static func modalOpened() { if SentrySDK.isEnabled { SentrySDK.pauseAppHangTracking() } }
     static func modalClosed() { if SentrySDK.isEnabled { SentrySDK.resumeAppHangTracking() } }
-    static func whileModal<R>(_ body: () -> R) -> R {
-        modalOpened(); defer { modalClosed() }
-        return body()
-    }
 
     /// An error the user saw in the message bar. Expected ones (a name already taken, a missing key or permission)
     /// are not reported.

@@ -93,10 +93,9 @@ struct ProjectSwitcher: View {
     func createElsewhere() {
         let name = query.trimmingCharacters(in: .whitespaces)
         model.showProjects = false
+        guard !model.sourcesLocked else { model.message = "Stop recording first"; model.lastProblems = []; return }
         DispatchQueue.main.async {
-            if let parent = AppModel.chooseFolder(prompt: "Create “\(name)” Here", from: model.library.projectsFolder) {
-                model.createProject(name, in: parent)
-            }
+            AppModel.chooseFolder(prompt: "Create “\(name)” Here", from: model.library.projectsFolder) { model.createProject(name, in: $0) }
         }
     }
 }

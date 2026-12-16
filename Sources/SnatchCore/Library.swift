@@ -436,6 +436,13 @@ public final class Library: @unchecked Sendable {
             // Rows for folders that are gone leave before anything is added: one of them may hold a number a folder needs.
             for t in gone { try deleteTakeRow(t.id) }
             out.removed = gone.count
+            // Folders that were given another number let go of the old one first, or two that swapped would each find the
+            // other in the way. (Minus the id: no folder has such a number.)
+            var moved: [Int] = []
+            for t in try takes(project: p.id) where t.number != Self.takeNumber(URL(fileURLWithPath: t.folder).lastPathComponent) ?? 0 {
+                try db.run("UPDATE takes SET number = ? WHERE id = ?", [-t.id, t.id])
+                moved.append(t.id)
+            }
             for d in dirs {
                 let number = Self.takeNumber(d.lastPathComponent) ?? 0
                 // Two folders can't be the same take number (a copy, or two folders with no number in their names).
@@ -457,6 +464,8 @@ public final class Library: @unchecked Sendable {
                     }
                 }
             }
+            // Still without a number: skipped above, so not in the list either.
+            for id in moved { if let t = try take(id: id), t.number == -id { try deleteTakeRow(id) } }
         }
         return out
     }
@@ -465,6 +474,7 @@ public final class Library: @unchecked Sendable {
         try db.transaction {
             try db.run("DELETE FROM transcripts_fts WHERE take_id = ?", [id])
             try db.run("DELETE FROM takes WHERE id = ?", [id])
+            try setSetting("pipeline.owner.\(id)", nil)
         }
     }
 

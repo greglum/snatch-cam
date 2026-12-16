@@ -202,10 +202,12 @@ public enum ExternalMedia {
             _ = try? place(URL(fileURLWithPath: proxy), in: dir, name: URL(fileURLWithPath: proxy).lastPathComponent, progress: nil)
         }
         // Imported before under another shot type: the same bytes are here now, so the old copy would only be a
-        // multi-gigabyte orphan. (Only when the checksums agree, and only inside this take or project.)
+        // multi-gigabyte orphan. (Only when the checksums agree, and only inside this take or project. A clip that matches
+        // no take any more is still an angle of the take it was filed under: that copy stays.)
         var replaced: String?
         if let prior = try library.importRecord(volume: card.volumeUUID, key: key(s.clip)), prior.destination != placed.url.path,
-           prior.sha256 == placed.sha256, prior.destination.hasPrefix(base.path + "/"), fileSize(URL(fileURLWithPath: prior.destination)) == s.clip.size,
+           prior.sha256 == placed.sha256, prior.destination.hasPrefix(base.path + "/"),
+           s.take != nil || !prior.destination.hasPrefix(project.takesFolder.path + "/"), fileSize(URL(fileURLWithPath: prior.destination)) == s.clip.size,
            (try? fm.removeItem(atPath: prior.destination)) != nil {
             replaced = String(prior.destination.dropFirst(base.path.count + 1))
         }
@@ -300,12 +302,15 @@ public enum ExternalMedia {
         defer { try? output.close() }
         var hasher = SHA256()
         var copied = 0.0
-        while let chunk = try input.read(upToCount: 8 << 20), !chunk.isEmpty {
+        // A pool per chunk: FileHandle's buffers are autoreleased, and without one a batch holds every byte it has read.
+        while try autoreleasepool(invoking: {
+            guard let chunk = try input.read(upToCount: 8 << 20), !chunk.isEmpty else { return false }
             hasher.update(data: chunk)
             try output.write(contentsOf: chunk)
             copied += Double(chunk.count)
             progress?(min(1, copied / max(Double(total), 1)))
-        }
+            return true
+        }) {}
         try output.synchronize()
         let want = hasher.finalize().map { String(format: "%02x", $0) }.joined()
         let got = try sha256(tmp)
@@ -320,7 +325,11 @@ public enum ExternalMedia {
         let h = try FileHandle(forReadingFrom: url)
         defer { try? h.close() }
         var hasher = SHA256()
-        while let chunk = try h.read(upToCount: 8 << 20), !chunk.isEmpty { hasher.update(data: chunk) }
+        while try autoreleasepool(invoking: {
+            guard let chunk = try h.read(upToCount: 8 << 20), !chunk.isEmpty else { return false }
+            hasher.update(data: chunk)
+            return true
+        }) {}
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 }

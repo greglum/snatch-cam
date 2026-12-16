@@ -169,9 +169,13 @@ public final class HealthMonitor {
         return files.reduce(Int64(0)) { $0 + Int64((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
     }
 
+    /// The "important usage" figure adds what macOS can purge, but only on the startup disk: for any other volume it is 0,
+    /// and every take on an external drive was said to have no time left.
+    static func freeBytes(important: Int64?, plain: Int64?) -> Int64? { [important, plain].compactMap { $0 }.max() }
+
     /// Can take seconds: `DiskGauge` anywhere that must not wait.
     public static func diskFree(_ url: URL) -> Int64? {
         let v = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey])
-        return v?.volumeAvailableCapacityForImportantUsage ?? v?.volumeAvailableCapacity.map(Int64.init)
+        return freeBytes(important: v?.volumeAvailableCapacityForImportantUsage, plain: v?.volumeAvailableCapacity.map(Int64.init))
     }
 }

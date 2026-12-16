@@ -487,7 +487,8 @@ case "recover":
     allow("recover", flags: ["--force"], positionals: 1)
     var takes: [URL] = []
     let force = flag("--force")
-    let lib = args.first == nil ? openLibrary() : nil
+    // With a folder it also works without the library, which then just doesn't hear about it.
+    let lib = args.first == nil ? openLibrary() : try? Library()
     if let dir = args.first {
         takes = Recovery.findInterrupted(under: URL(fileURLWithPath: dir), includingLive: force)
     } else {

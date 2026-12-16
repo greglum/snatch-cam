@@ -229,6 +229,68 @@ private func shown(_ frame: CVPixelBuffer, tenBit: Bool) async throws -> (pixel:
     #expect(zip(r.pixel, [200, 80, 40]).allSatisfy { abs($0 - $1) <= 3 }, "\(r.pixel)")
 }
 
+/// AVAssetWriter fails for good on a frame that is not later than the one before: one from a flaky camera cost the rest.
+@Test func aRepeatedFrameTimeDoesNotEndTheMovie() async throws {
+    let url = tempDir().appendingPathComponent("CAM.mov"), o = origin(hour: 10), frame = grayFrame(320, 240)
+    var spec = VideoSpec(width: 320, height: 240, fps: 30, bitrate: 1_000_000, tenBit: false)
+    spec.codec = .h264
+    let w = try VideoFileWriter(url: url, spec: spec, audioTracks: [], origin: o)
+    func at(_ i: Int) -> CMTime { o.host + CMTime(value: CMTimeValue(i), timescale: 30) }
+    for i in 0..<60 {
+        w.appendVideo(frame, at: at(i))
+        if i == 30 { w.appendVideo(frame, at: at(i)); w.appendVideo(frame, at: at(i - 3)); w.appendVideo(frame, at: .invalid) }
+    }
+    let stats = try await w.finish(at: at(60))
+    #expect(stats.failure == nil && stats.framesWritten == 60 && stats.framesOutOfOrder == 2 && stats.framesDroppedAtWriter == 0)
+    #expect(w.backlog == 0)
+    #expect(abs(try await AVURLAsset(url: url).load(.duration).seconds - 2) < 0.05)
+}
+
+/// The sound output can run at any rate; system audio is recorded at 48 kHz, in tune and in place.
+@Test(arguments: [44_100.0, 48_000, 96_000, 24_000, 192_000]) func driftCorrectorConvertsTheRate(rate: Double) throws {
+    let dc = try DriftCorrector(sampleRate: 48_000, inputRate: rate, channels: 1)
+    let ppm = 40e-6, seconds = 12.0, block = 512
+    var asbd = AudioStreamBasicDescription(mSampleRate: rate, mFormatID: kAudioFormatLinearPCM, mFormatFlags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked,
+                                           mBytesPerPacket: 4, mFramesPerPacket: 1, mBytesPerFrame: 4, mChannelsPerFrame: 1, mBitsPerChannel: 32, mReserved: 0)
+    var fmt: CMAudioFormatDescription?
+    CMAudioFormatDescriptionCreate(allocator: nil, asbd: &asbd, layoutSize: 0, layout: nil, magicCookieSize: 0, magicCookie: nil, extensions: nil, formatDescriptionOut: &fmt)
+    var out: [Float] = [], first: Double?
+    // 1 kHz on the host clock, from a device that runs 40 ppm slow. Above 48 kHz also 30 kHz, which must not fold into the output.
+    for b in 0..<Int(rate * seconds) / block {
+        let at = { (i: Int) in Double(b * block + i) / rate * (1 + ppm) }
+        let sb = SystemAudioTap.silentBuffer(frames: block, pts: CMTime(seconds: 100 + at(0), preferredTimescale: 1_000_000_000), asbd: asbd, format: try #require(fmt))!
+        var p: UnsafeMutablePointer<CChar>?
+        CMBlockBufferGetDataPointer(CMSampleBufferGetDataBuffer(sb)!, atOffset: 0, lengthAtOffsetOut: nil, totalLengthOut: nil, dataPointerOut: &p)
+        UnsafeMutableRawPointer(p!).withMemoryRebound(to: Float.self, capacity: block) { f in
+            for i in 0..<block { f[i] = Float(0.5 * sin(2 * .pi * 1000 * at(i)) + (rate > 60_000 ? 0.3 * sin(2 * .pi * 30_000 * at(i)) : 0)) }
+        }
+        guard let o = dc.process(sb) else { continue }
+        if first == nil { first = o.presentationTimeStamp.seconds - 100 }
+        out += DriftCorrector.floatInterleaved(o, channels: 1)!
+    }
+    #expect(dc.stats.discontinuities == 0)
+    #expect(abs(Double(out.count) / 48_000 - seconds) < 0.05)
+    // Sample k is at exactly first + k/48000: compare the last seconds with the tone itself.
+    var worst: Float = 0
+    for k in (48_000 * 8)..<(48_000 * 11) { worst = max(worst, abs(out[k] - Float(0.5 * sin(2 * .pi * 1000 * (first! + Double(k) / 48_000))))) }
+    #expect(worst < 0.01, "off by \(worst)")
+}
+
+/// With an audio interface as the output, its inputs come before the tap, and all system audio was lost.
+@Test func theTapsBufferIsTheLastOne() {
+    let device = AudioBufferList.allocate(maximumBuffers: 3)
+    defer { free(device.unsafeMutablePointer) }
+    for i in 0..<3 { device[i] = AudioBuffer(mNumberChannels: 2, mDataByteSize: UInt32(100 + i), mData: nil) }
+    func sizes(_ n: Int) -> [UInt32] {
+        let l = SystemAudioTap.tapBuffers(device.unsafePointer, count: n)
+        defer { free(l.unsafeMutablePointer) }
+        return l.map(\.mDataByteSize)
+    }
+    #expect(sizes(1) == [102] && sizes(2) == [101, 102])
+    device.count = 1
+    #expect(sizes(1) == [100])
+}
+
 @Test func movieWriterRefusesAZeroFrameRate() {
     let url = tempDir().appendingPathComponent("X.mov")
     #expect(throws: (any Error).self) {

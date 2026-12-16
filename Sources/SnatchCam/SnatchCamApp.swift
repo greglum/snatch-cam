@@ -284,7 +284,7 @@ struct MenuBarMenu: View {
         Toggle("Monitoring", isOn: $model.monitoringOn)
         Menu(model.project?.name ?? "Project") {
             ForEach(model.projects, id: \.id) { p in
-                Button(p.name) { model.switchProject(p) }.disabled(model.recording)
+                Button(p.name) { model.switchProject(p) }.disabled(model.sourcesLocked)
             }
         }
         Button("Open Snatch Cam") { openWindow(id: "main"); NSApp.activate() }

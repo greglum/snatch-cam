@@ -271,6 +271,8 @@ enum AudioPrep {
             AVFormatIDKey: kAudioFormatFLAC, AVSampleRateKey: 16_000, AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 16,
         ], commonFormat: .pcmFormatFloat32, interleaved: false)
         guard let converter = AVAudioConverter(from: input.processingFormat, to: outFormat) else { throw SnatchError.writer("audio converter") }
+        // Every channel: by default only the first is kept, and a mic on input 2 would be silence.
+        converter.downmix = true
         let inBuf = AVAudioPCMBuffer(pcmFormat: input.processingFormat, frameCapacity: 48_000)!
         var done = false
         var readError: Error?

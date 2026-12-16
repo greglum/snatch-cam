@@ -147,7 +147,10 @@ final class AppModel {
     /// Takes are really on screen: a drawer only counts while there is a main window to hold it.
     var takesVisible: Bool { takesPlacement == .window || (takesPlacement == .drawer && mainWindowOpen) }
     /// Work that closing the last window must not cut off.
-    var hasBackgroundWork: Bool { recording || busy || controller.isRecording || importProgress != nil || anyTranscribing }
+    var hasBackgroundWork: Bool { recording || busy || controller.isRecording || importProgress != nil || clipTranscriptions > 0 || PostTakePipeline.isWorking }
+    /// Nothing about the sources or the project may change: a take is starting, running or being saved. (Not `busy`, which
+    /// lasts until the previews are back.)
+    var sourcesLocked: Bool { recording || starting }
     /// nil in builds made from source, which have no update feed, and in headless runs.
     @ObservationIgnored private(set) lazy var updater: Updater? = !Updater.available || snapshotting ? nil
         : Updater(usage: library.usage, recording: { [unowned self] in recording || busy || controller.isRecording }, working: { [unowned self] in hasBackgroundWork })
@@ -209,7 +212,8 @@ final class AppModel {
             projects = (try? library.projects()) ?? []
             project = try? library.currentProject()
         }
-        catalog = SourceCatalog.all()
+        // Listing devices can take a while, or hang with the camera service: otherwise only off the main thread.
+        if snapshotting { catalog = SourceCatalog.all() }
         takes = project.flatMap { try? library.takes(project: $0.id) } ?? []
         // Tabs: keep only projects that still exist, and always show the current one.
         var open = openProjectIDs.filter { id in projects.contains { $0.id == id } }
@@ -221,7 +225,10 @@ final class AppModel {
 
     /// Projects open as tabs in the header, in tab order.
     var openProjectIDs: [Int] = (UserDefaults.standard.array(forKey: "openProjects") as? [Int]) ?? [] {
-        didSet { UserDefaults.standard.set(openProjectIDs, forKey: "openProjects") }
+        didSet {
+            // A test run on another library shares these defaults with the installed app: its ids mean nothing there.
+            if ProcessInfo.processInfo.environment["SNATCH_HOME"] == nil { UserDefaults.standard.set(openProjectIDs, forKey: "openProjects") }
+        }
     }
 
     var openProjects: [Project] { openProjectIDs.compactMap { id in projects.first { $0.id == id } } }
@@ -229,7 +236,7 @@ final class AppModel {
     func closeTab(_ id: Int) {
         guard openProjectIDs.count > 1 else { return }
         if id == project?.id {
-            guard !recording else { message = "Stop recording first"; return }
+            guard !sourcesLocked else { message = "Stop recording first"; return }
             let i = openProjectIDs.firstIndex(of: id) ?? 0
             let next = openProjectIDs[i == openProjectIDs.count - 1 ? i - 1 : i + 1]
             if let p = projects.first(where: { $0.id == next }) { switchProject(p) }
@@ -247,11 +254,13 @@ final class AppModel {
 
     /// Recover crashed takes, then start monitoring so previews and meters are live.
     func launch() async {
+        setCatalog(await Self.connectedDevices())
         await PowerAssertion.wakeDisplays(expecting: 1, timeout: 3)
         // Anything marked as running by a process that is gone was cut off. A live `snatch` CLI's work is left alone.
         library.markAbandonedPipelines()
         // Keys saved by an earlier build trust only that program: re-save them so the app and CLI share them (once).
-        if !snapshotting { Credentials.shareExistingKeys() }
+        // Off the main thread, and not waited for: the Keychain may ask first.
+        if !snapshotting { Task.detached { Credentials.shareExistingKeys() } }
         if !snapshotting { watchCards(); watchSleep() }
         reload()
         // Ask for permissions in one place first; starting the captures would fire the prompts in random order.
@@ -273,7 +282,9 @@ final class AppModel {
 
     /// Finishes takes a crash or power loss cut off, saying so while it works and what could not be finished.
     private func recoverInterruptedTakes() async {
-        let count = controller.interruptedTakes().count
+        // Reads every take of every project: slow on a drive that has to wake up.
+        let controller = controller
+        let count = await Task.detached { controller.interruptedTakes().count }.value
         guard count > 0 else { return }
         message = "Recovering \(count) interrupted take\(count == 1 ? "" : "s")…"
         let summary = await controller.recoverAll()
@@ -352,7 +363,8 @@ final class AppModel {
 
     private func applyMonitoring(force: Bool) async {
         guard !recording else { return }
-        setCatalog(SourceCatalog.all())
+        setCatalog(await Self.connectedDevices())
+        guard !recording else { return }   // a take began meanwhile
         // Opening a capture without its permission makes macOS show its prompt again on every retry. Only the
         // permissions screen asks.
         let blocked = missingPermissions
@@ -430,13 +442,13 @@ final class AppModel {
         connectedScene = sc
     }
 
-    /// Asks for a folder (for new projects).
-    static func chooseFolder(prompt: String, from start: URL?) -> URL? {
+    /// Asks for a folder (for new projects). Not with `runModal`: that holds the main queue, where ⌥⌘R and Stop run.
+    static func chooseFolder(prompt: String, from start: URL?, done: @escaping @MainActor (URL) -> Void) {
         let p = NSOpenPanel()
         p.canChooseDirectories = true; p.canChooseFiles = false; p.canCreateDirectories = true
         p.allowsMultipleSelection = false; p.prompt = prompt
         p.directoryURL = start
-        return Telemetry.whileModal { p.runModal() } == .OK ? p.url : nil
+        p.begin { if $0 == .OK, let url = p.url { done(url) } }
     }
 
     // MARK: External cameras
@@ -484,7 +496,7 @@ final class AppModel {
         let lib = library, cards = cards
         Task.detached { [weak self] in
             var failed: [String] = []
-            var standalone: [URL] = []
+            var standalone: [(url: URL, duration: Double?)] = []
             for s in chosen {
                 // By the card's id: the path of /Volumes/Untitled is also the start of /Volumes/Untitled 1's.
                 guard let card = cards.first(where: { $0.volumeUUID == s.volumeUUID }) ?? cards.first(where: { s.clip.path.hasPrefix($0.volume.path + "/") }) else {
@@ -497,12 +509,13 @@ final class AppModel {
                     }
                     await MainActor.run { [weak self] in self?.importDone.append(s.clip.path) }
                     // Clips outside a take get their own transcript (a take already has its mic's).
-                    if s.take == nil { standalone.append(dest) }
+                    if s.take == nil { standalone.append((dest, s.clip.duration)) }
                 } catch { failed.append("\(s.clip.name): \(error)") }
             }
             await MainActor.run { [weak self, failed, standalone] in
                 guard let self else { return }
                 self.importProgress = nil
+                self.clipTranscriptions += standalone.count
                 self.refreshTakes()
                 let ok = chosen.count - failed.count
                 self.library.usage.count("import.finished", 1, ["clips": .int(ok), "failed": .int(failed.count)])
@@ -511,9 +524,14 @@ final class AppModel {
                 self.lastProblems = failed
             }
             let pipeline = PostTakePipeline(library: lib)
-            for url in standalone { _ = try? await pipeline.transcribeClip(url) }
+            for c in standalone {
+                _ = try? await pipeline.transcribeClip(c.url, duration: c.duration)
+                await MainActor.run { [weak self] in self?.clipTranscriptions -= 1 }
+            }
         }
     }
+    /// Imported clips still to get their transcripts. (The pipeline keeps count of takes.)
+    @ObservationIgnored private var clipTranscriptions = 0
 
     // MARK: Hidden inputs
 
@@ -555,7 +573,8 @@ final class AppModel {
 
     /// Arms/disarms a device. Any number of each kind can be armed; each becomes its own file.
     func toggle(_ s: SourceInfo) {
-        guard !recording else { return }
+        // Also while a take starts: the engine has read the scene by then, and the row would show what is not recorded.
+        guard !sourcesLocked else { return }
         guard var p = project else { message = "No project — create one with ⌘P"; return }
         if let o = output(for: s) { p.scene.remove(o.key) } else { p.scene.add(s) }
         do {
@@ -578,7 +597,7 @@ final class AppModel {
     /// Edits the scene (settings popover). Saved at once; monitoring restarts after edits settle, so Record can
     /// still reuse the open captures.
     func updateScene(_ change: (inout SnatchCore.Scene) -> Void) {
-        guard var p = project, !recording else { return }
+        guard var p = project, !sourcesLocked else { return }
         change(&p.scene)
         do { try library.updateScene(p.scene, project: p.id); project = p } catch { message = "\(error)"; return }
         sceneEdit?.cancel()
@@ -605,7 +624,7 @@ final class AppModel {
 
     /// Stop and mark the take bad in one go (⌥⌘B).
     func stopAsBad() {
-        guard recording, !busy else { return }
+        guard recording, !busy, !secondClick else { return }
         badOnStop = true
         used(.stopAsBad)
         toggleRecording()
@@ -613,7 +632,7 @@ final class AppModel {
     private var badOnStop = false
 
     func switchProject(_ p: Project) {
-        guard !recording else { message = "Stop recording first"; return }
+        guard !sourcesLocked else { message = "Stop recording first"; return }
         do { try library.setCurrent(p.id); used(.projectSwitch) } catch { fail(error, "project") }
         reload()
         clearFrames()
@@ -621,7 +640,7 @@ final class AppModel {
     }
 
     func createProject(_ name: String, in parent: URL? = nil) {
-        guard !recording else { message = "Stop recording first"; lastProblems = []; return }
+        guard !sourcesLocked else { message = "Stop recording first"; lastProblems = []; return }
         do {
             _ = try library.createProject(name: name, folder: parent?.appendingPathComponent(name))
             used(.projectCreate)
@@ -632,8 +651,17 @@ final class AppModel {
 
     // MARK: Recording
 
+    /// When Record was pressed for the take that is running.
+    @ObservationIgnored private var recordPressedAt: TimeInterval?
+    /// A press now is the second click of a double click on Record. Starting can take less time than that, and the press
+    /// would cancel the take.
+    private var secondClick: Bool {
+        recording && recordPressedAt.map { ProcessInfo.processInfo.systemUptime - $0 < NSEvent.doubleClickInterval } ?? false
+    }
+
     func toggleRecording() {
         guard !busy else { return }
+        guard !secondClick else { return }
         // Starting would open the captures and put the system prompt up mid-start, and the start then fails after
         // 5 s as "no samples". Only the permissions screen asks.
         if !recording {
@@ -648,6 +676,8 @@ final class AppModel {
             }
         }
         busy = true
+        starting = !recording
+        recordPressedAt = recording ? nil : ProcessInfo.processInfo.systemUptime
         outline.hide()
         Task {
             defer { busy = false }
@@ -678,7 +708,6 @@ final class AppModel {
                 reload()
                 await restartMonitoring()
             } else {
-                starting = true
                 defer { starting = false }
                 do {
                     let lead = countdownSetting > 0 ? Double(countdownSetting) : nil
@@ -690,6 +719,7 @@ final class AppModel {
                 } catch {
                     fail(error)
                     recording = false; live = false; countdown = nil; recordStart = nil; takeNumber = nil; health = nil
+                    starting = false
                     // A failed start may have closed the captures: bring previews and meters back.
                     await restartMonitoring()
                 }
@@ -830,8 +860,11 @@ final class AppModel {
         }
     }
 
+    private static func connectedDevices() async -> [SourceInfo] { await Task.detached(priority: .userInitiated) { SourceCatalog.all() }.value }
+
     /// Publishes the device list only when something the window shows about it changed.
     private func setCatalog(_ devices: [SourceInfo]) {
+        Telemetry.learnNames(devices)
         func shown(_ list: [SourceInfo]) -> [String] { list.map { "\($0.kind.rawValue)|\($0.id)|\($0.name)|\($0.detail)|\($0.unavailable ?? "")|\($0.fingerprint.exactID ?? "")|\($0.fingerprint.vendorModel ?? "")" } }
         if shown(devices) != shown(catalog) { catalog = devices }
     }
@@ -964,7 +997,7 @@ final class AppModel {
     func trash(_ t: TakeRecord) {
         guard !isRecording(t) else { message = String(format: "Take %03d is being recorded — stop first", t.number); lastProblems = []; return }
         // Fails on a volume that is gone or has no Trash: say so, the take is still there.
-        do { _ = try library.trash(take: t); used(.trash) } catch { fail(error, "trash") }
+        do { _ = try library.trash(take: t); controller.pipeline.cancel(folder: t.folder); used(.trash) } catch { fail(error, "trash") }
         refreshTakes()
     }
 }

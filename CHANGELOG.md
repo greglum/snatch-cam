@@ -2,6 +2,19 @@
 
 Every release, newest first. `scripts/release.sh` takes a version's notes from here: they become the GitHub release, the website's changelog and what the app shows before it updates.
 
+## 0.3.5 — 2026-12-16
+
+- **Fixed: system audio could be silent or garbled.** It was silent when the sound output also has inputs (an audio interface, Loopback), and sharp with tiny gaps when the output did not run at 48 kHz. Changing the output or its sample rate during a take now works too.
+- **Fixed: recording to an external drive always warned that there were 0 minutes left.**
+- **Fixed: a double click on Record cancelled the take.**
+- **Fixed: one bad frame from a camera could end its movie.**
+- **Fixed: short freezes** while macOS worked out the free disk space, listed devices, or looked for interrupted takes.
+- **Fixed: importing from a card used far too much memory,** and could line up a long clip wrongly with a short take.
+- **Fixed: a mic on the second input was not transcribed.**
+- Closing the window no longer cuts off transcriptions of another project or of imported clips.
+- Sources can't be changed while a take is starting: they looked armed but were not recorded.
+- Error reports leave out more names: of projects, and of cameras that were unplugged.
+
 ## 0.3.4 — 2026-12-15
 
 - **Fixed on Intel Macs: screen recordings could stutter or hang in 0.3.3.** They are recorded in 8-bit again, with the corrected colors.

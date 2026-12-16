@@ -41,7 +41,11 @@ public final class SystemAudioTap: @unchecked Sendable {
     private var boundDevice = AudioObjectID(kAudioObjectUnknown)
     private var boundUID: String?
     private var defaultListener: AudioObjectPropertyListenerBlock?
-    private var aliveListener: AudioObjectPropertyListenerBlock?
+    /// On `watched`: it went away, or changed its sample rate.
+    private var deviceListener: AudioObjectPropertyListenerBlock?
+    private var watched = AudioObjectID(kAudioObjectUnknown)
+    /// The bound device's sample rate when the tap was made. Another one needs a new tap.
+    private var boundRate = 0.0
     private let _failure = Locked<String?>(nil)
     /// Why system audio is no longer being captured (the output device changed to one the take cannot follow).
     public var failure: String? { _failure.value }
@@ -61,7 +65,7 @@ public final class SystemAudioTap: @unchecked Sendable {
 
     public func start() throws {
         try control.sync {
-            try open(matching: nil)
+            do { try open(matching: nil) } catch { close(); throw error }
             running = true
             // Follow the Mac's output: switching to AirPods mid-session would leave the tap clocked by, and delayed
             // for, a device nothing plays through any more.
@@ -79,16 +83,39 @@ public final class SystemAudioTap: @unchecked Sendable {
         AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyDeviceIsAlive, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
     }
 
-    /// On the control queue: the default output changed, or the bound device went away.
+    static var rateAddress: AudioObjectPropertyAddress {
+        AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyNominalSampleRate, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+    }
+    private static func rate(of device: AudioObjectID) -> Double {
+        var rate = 0.0, size = UInt32(8), addr = rateAddress
+        return AudioObjectGetPropertyData(device, &addr, 0, nil, &size, &rate) == noErr ? rate : 0
+    }
+
+    private func watch(_ device: AudioObjectID) {
+        let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in self?.outputChanged() }
+        var alive = Self.aliveAddress, rate = Self.rateAddress
+        AudioObjectAddPropertyListenerBlock(device, &alive, control, block)
+        AudioObjectAddPropertyListenerBlock(device, &rate, control, block)
+        deviceListener = block; watched = device
+    }
+    private func unwatch() {
+        guard let block = deviceListener else { return }
+        var alive = Self.aliveAddress, rate = Self.rateAddress
+        AudioObjectRemovePropertyListenerBlock(watched, &alive, control, block)
+        AudioObjectRemovePropertyListenerBlock(watched, &rate, control, block)
+        deviceListener = nil
+    }
+
+    /// On the control queue: the default output changed, or the bound device went away or changed its sample rate.
     private func outputChanged() {
         guard running else { return }
         let now = try? Self.defaultOutput()
         var alive: UInt32 = 0, size = UInt32(4), addr = Self.aliveAddress
         let boundAlive = AudioObjectGetPropertyData(boundDevice, &addr, 0, nil, &size, &alive) == noErr && alive != 0
-        if boundAlive, now?.uid == boundUID { return }
-        // While a take is being written the files are fixed at one sample rate and channel count.
+        if boundAlive, boundUID != nil, now?.uid == boundUID, Self.rate(of: boundDevice) == boundRate { return }
+        // While a take is being written its files have a fixed number of channels. (Always 48 kHz, whatever comes in.)
         let attached = lock.withLock { sink != nil }
-        let required = attached ? (rate: outASBD.mSampleRate, channels: channels) : nil
+        let required = attached ? channels : nil
         close()
         do {
             try open(matching: required)
@@ -96,14 +123,16 @@ public final class SystemAudioTap: @unchecked Sendable {
             _failure.mutate { $0 = nil }
         } catch {
             close()
+            // It may work again after its next change.
+            if let now { watch(now.device) }
             // The silence timer keeps the timeline going, so the files stay the right length.
             _failure.mutate { $0 = "the output device changed and system audio could not follow it (\(error)); silence is being recorded" }
         }
     }
 
     /// Creates the tap, its aggregate device and IO for the current default output. With `matching`, fails if the
-    /// new device's format differs. On the control queue.
-    private func open(matching: (rate: Double, channels: Int)?) throws {
+    /// new one has another number of channels. On the control queue.
+    private func open(matching: Int?) throws {
         let desc = CATapDescription(stereoGlobalTapButExcludeProcesses: Self.ownProcessObjects())
         desc.uuid = UUID()
         desc.muteBehavior = .unmuted
@@ -118,25 +147,14 @@ public final class SystemAudioTap: @unchecked Sendable {
         st = AudioObjectGetPropertyData(tapID, &addr, 0, nil, &size, &newASBD)
         guard st == noErr else { throw SnatchError.capture("tap format \(st)") }
         let newChannels = Int(newASBD.mChannelsPerFrame)
-        if let m = matching, m.rate != newASBD.mSampleRate || m.channels != newChannels {
-            throw SnatchError.capture("it runs at \(Int(newASBD.mSampleRate)) Hz, \(newChannels) ch; the take is \(Int(m.rate)) Hz, \(m.channels) ch")
-        }
-        var newFormat: CMAudioFormatDescription?
-        st = CMAudioFormatDescriptionCreate(allocator: nil, asbd: &newASBD, layoutSize: 0, layout: nil, magicCookieSize: 0, magicCookie: nil, extensions: nil, formatDescriptionOut: &newFormat)
-        guard st == noErr else { throw SnatchError.capture("tap format desc \(st)") }
-        let dc = try DriftCorrector(sampleRate: newASBD.mSampleRate, channels: newChannels)
+        if let m = matching, m != newChannels { throw SnatchError.capture("it has \(newChannels) channels; the take has \(m)") }
         let output = try Self.defaultOutput()
         let outputUID = output.uid
         let latency = Self.outputLatency(of: output.device)
-        // The IO block reads these on its queue; it is not running now (first start, or the old device was stopped).
-        queue.sync {
-            asbd = newASBD; format = newFormat; channels = newChannels
-            if let old = lock.withLock({ corrector }) { retiredDrift = old.stats.continuing(retiredDrift) }
-            lock.withLock { corrector = dc }
-            outASBD = CMAudioFormatDescriptionGetStreamBasicDescription(dc.outputFormat)!.pointee
-            outputLatency = latency
-        }
-        boundDevice = output.device; boundUID = outputUID
+        // Before the rates are read: AirPods change theirs as their mic opens, which may be right now. (The change is
+        // handled after this, on the same queue.)
+        watch(output.device)
+        boundDevice = output.device; boundUID = outputUID; boundRate = Self.rate(of: output.device)
         _stats.mutate { $0.outputLatencyMs = latency.seconds * 1000 }
         let dict: [String: Any] = [
             kAudioAggregateDeviceNameKey: "Snatch Cam Tap",
@@ -153,25 +171,35 @@ public final class SystemAudioTap: @unchecked Sendable {
         st = AudioHardwareCreateAggregateDevice(dict as CFDictionary, &aggregateID)
         guard st == noErr else { throw SnatchError.capture("aggregate device \(st)") }
 
+        // The tap calls itself 48 kHz whatever the output runs at; its samples come at the aggregate's rate. Believing the
+        // tap recorded a 44.1 kHz output sharp, with a gap every 50 ms.
+        let delivered = Self.rate(of: aggregateID)
+        if delivered > 0 { newASBD.mSampleRate = delivered }
+        var newFormat: CMAudioFormatDescription?
+        st = CMAudioFormatDescriptionCreate(allocator: nil, asbd: &newASBD, layoutSize: 0, layout: nil, magicCookieSize: 0, magicCookie: nil, extensions: nil, formatDescriptionOut: &newFormat)
+        guard st == noErr else { throw SnatchError.capture("tap format desc \(st)") }
+        let dc = try DriftCorrector(sampleRate: 48_000, inputRate: newASBD.mSampleRate, channels: newChannels)
+        // The IO block reads these on its queue; it is not running now (first start, or the old device was stopped).
+        queue.sync {
+            asbd = newASBD; format = newFormat; channels = newChannels
+            if let old = lock.withLock({ corrector }) { retiredDrift = old.stats.continuing(retiredDrift) }
+            lock.withLock { corrector = dc }
+            outASBD = CMAudioFormatDescriptionGetStreamBasicDescription(dc.outputFormat)!.pointee
+            outputLatency = latency
+        }
+
         st = AudioDeviceCreateIOProcIDWithBlock(&procID, aggregateID, queue) { [weak self] _, input, inTime, _, _ in
             self?.handle(input, inTime)
         }
         guard st == noErr else { throw SnatchError.capture("io proc \(st)") }
         st = AudioDeviceStart(aggregateID, procID)
         guard st == noErr else { throw SnatchError.capture("device start \(st)") }
-
-        var alive = Self.aliveAddress
-        let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in self?.outputChanged() }
-        if AudioObjectAddPropertyListenerBlock(boundDevice, &alive, control, block) == noErr { aliveListener = block }
     }
 
     /// Stops IO and destroys the tap and aggregate. On the control queue.
     private func close() {
-        if let aliveListener {
-            var alive = Self.aliveAddress
-            AudioObjectRemovePropertyListenerBlock(boundDevice, &alive, control, aliveListener)
-        }
-        aliveListener = nil
+        unwatch()
+        boundUID = nil   // bound to nothing: the same device coming back is a change too
         if let procID { AudioDeviceStop(aggregateID, procID); AudioDeviceDestroyIOProcID(aggregateID, procID) }
         if aggregateID != kAudioObjectUnknown { AudioHardwareDestroyAggregateDevice(aggregateID) }
         if tapID != kAudioObjectUnknown { AudioHardwareDestroyProcessTap(tapID) }
@@ -245,11 +273,24 @@ public final class SystemAudioTap: @unchecked Sendable {
         return sb
     }
 
+    /// The tap's own buffers: the last ones. An output device that also has inputs (an audio interface, Loopback) puts
+    /// those first. The caller frees the list, not what it points to.
+    static func tapBuffers(_ input: UnsafePointer<AudioBufferList>, count: Int) -> UnsafeMutableAudioBufferListPointer {
+        let all = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: input))
+        let own = all.suffix(count)
+        let out = AudioBufferList.allocate(maximumBuffers: max(1, own.count))
+        out.count = own.count
+        for (i, b) in own.enumerated() { out[i] = b }
+        return out
+    }
+
     public private(set) var callbackCount = 0
     private func handle(_ input: UnsafePointer<AudioBufferList>, _ time: UnsafePointer<AudioTimeStamp>) {
         callbackCount += 1
         guard let format, time.pointee.mFlags.contains(.hostTimeValid) else { return }
-        let list = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: input))
+        let nonInterleaved = asbd.mFormatFlags & kAudioFormatFlagIsNonInterleaved != 0
+        let list = Self.tapBuffers(input, count: nonInterleaved ? channels : 1)
+        defer { free(list.unsafeMutablePointer) }
         guard let first = list.first, asbd.mBytesPerFrame > 0 else { return }
         let inFrames = Int(first.mDataByteSize / asbd.mBytesPerFrame)
         guard inFrames > 0 else { return }
@@ -259,7 +300,10 @@ public final class SystemAudioTap: @unchecked Sendable {
         guard CMSampleBufferCreate(allocator: nil, dataBuffer: nil, dataReady: false, makeDataReadyCallback: nil, refcon: nil, formatDescription: format,
                                    sampleCount: inFrames, sampleTimingEntryCount: 1, sampleTimingArray: &timing, sampleSizeEntryCount: 0,
                                    sampleSizeArray: nil, sampleBufferOut: &sb) == noErr, let raw = sb else { return }
-        guard CMSampleBufferSetDataBufferFromAudioBufferList(raw, blockBufferAllocator: nil, blockBufferMemoryAllocator: nil, flags: 0, bufferList: input) == noErr else { return }
+        guard CMSampleBufferSetDataBufferFromAudioBufferList(raw, blockBufferAllocator: nil, blockBufferMemoryAllocator: nil, flags: 0, bufferList: list.unsafePointer) == noErr else {
+            _failure.mutate { if $0 == nil { $0 = "the sound from the output device cannot be read" } }
+            return
+        }
         // Corrected output: exact host-clock timestamps, 24-bit interleaved. Runs during pre-roll too, to warm the fit.
         guard let sb = corrector?.process(raw) else {
             if corrector?.unsupportedFormat == true { _failure.mutate { if $0 == nil { $0 = "the output device delivers audio in a format that cannot be read" } } }

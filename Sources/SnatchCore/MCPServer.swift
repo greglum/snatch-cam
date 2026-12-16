@@ -44,9 +44,9 @@ public final class MCPServer: @unchecked Sendable {
         let recovery = Task { [controller] in _ = await controller.recoverAll() }
         await withDiscardingTaskGroup { group in
             do {
-                for try await line in FileHandle.standardInput.bytes.lines where !line.allSatisfy(\.isWhitespace) {
+                for try await line in MCPServer.lines(FileHandle.standardInput.bytes) {
                     // One task per request: get_status and stop_recording must get through while a transcription runs.
-                    group.addTask { if let reply = await self.handle(data: Data(line.utf8)) { self.send(reply) } }
+                    group.addTask { if let reply = await self.handle(data: line) { self.send(reply) } }
                 }
             } catch {
                 FileHandle.standardError.write(Data("mcp: stdin error \(error)\n".utf8))
@@ -56,6 +56,23 @@ public final class MCPServer: @unchecked Sendable {
         }
         await recovery.value
         await controller.waitForBackgroundWork()
+    }
+
+    /// Messages end in a newline, and only that: `bytes.lines` also splits at U+2028 and the like, which JSON allows
+    /// unescaped inside a string. Blank lines are skipped.
+    static func lines<S: AsyncSequence & Sendable>(_ bytes: S) -> AsyncThrowingStream<Data, Error> where S.Element == UInt8 {
+        AsyncThrowingStream { c in
+            let t = Task {
+                var line = Data()
+                func flush() { if line.contains(where: { $0 > 0x20 }) { c.yield(line) }; line = Data() }
+                do {
+                    for try await b in bytes { if b == 0x0A { flush() } else { line.append(b) } }
+                    flush()
+                    c.finish()
+                } catch { c.finish(throwing: error) }
+            }
+            c.onTermination = { _ in t.cancel() }
+        }
     }
 
     private func send(_ obj: [String: Any]) {
@@ -73,23 +90,24 @@ public final class MCPServer: @unchecked Sendable {
 
     /// Handles one message as it came off the wire. Bytes that are not JSON, and batches (not part of MCP since
     /// 2025-06-18), get a JSON-RPC error instead of silence, so the client is not left waiting.
-    public func handle(data: Data) async -> [String: Any]? {
+    /// `client` tells apart the agents that share this server: each numbers its requests from 1.
+    public func handle(data: Data, client: String = "") async -> [String: Any]? {
         guard let json = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]) else { return Self.rpcError(id: nil, -32700, "parse error: not JSON") }
         guard let msg = json as? [String: Any] else {
             return Self.rpcError(id: nil, -32600, json is [Any] ? "batch requests are not supported: send one message at a time" : "invalid request: not an object")
         }
-        return await handle(msg)
+        return await handle(msg, client: client)
     }
 
     /// Handles one JSON-RPC message; returns the response, or nil for notifications.
-    public func handle(_ msg: [String: Any]) async -> [String: Any]? {
+    public func handle(_ msg: [String: Any], client: String = "") async -> [String: Any]? {
         let id = msg["id"]
         let params = msg["params"] as? [String: Any] ?? [:]
         guard let method = msg["method"] as? String else {
             // A response to something we never asked is dropped; anything else with an id is told why.
             return id == nil || msg["result"] != nil || msg["error"] != nil ? nil : Self.rpcError(id: id, -32600, "invalid request: no method")
         }
-        if method == "notifications/cancelled", let rid = params["requestId"] { state.value.running["\(rid)"]?.cancel() }
+        if method == "notifications/cancelled", let rid = params["requestId"] { state.value.running["\(client) \(rid)"]?.cancel() }
         guard let id else { return nil }  // notification (e.g. notifications/initialized)
         func ok(_ result: Any) -> [String: Any] { ["jsonrpc": "2.0", "id": id, "result": result] }
         func err(_ code: Int, _ message: String) -> [String: Any] { Self.rpcError(id: id, code, message) }
@@ -125,7 +143,7 @@ public final class MCPServer: @unchecked Sendable {
             }
             guard tool.cancellable else { return ok(await call(tool, arguments)) }
             // Its own task, so notifications/cancelled (another request) can reach it.
-            let key = "\(id)"
+            let key = "\(client) \(id)"
             let work = Task { Reply(result: await self.call(tool, arguments)) }
             state.mutate { $0.running[key] = work }
             defer { state.mutate { $0.running[key] = nil } }
@@ -371,6 +389,7 @@ public final class MCPServer: @unchecked Sendable {
             let t = try take(a)
             if controller.status().folder == t.folder { throw SnatchError.capture("that take is recording") }
             let url = try library.trash(take: t)
+            controller.pipeline.cancel(folder: t.folder)
             return ["trashed": t.folder, "trashLocation": url?.path ?? ""]
         },
 

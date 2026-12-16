@@ -534,7 +534,11 @@ enum HTTP {
                 case .file(let url):
                     let input = try FileHandle(forReadingFrom: url)
                     defer { try? input.close() }
-                    while let chunk = try input.read(upToCount: 1 << 20), !chunk.isEmpty { try out.write(contentsOf: chunk) }
+                    while try autoreleasepool(invoking: {
+                        guard let chunk = try input.read(upToCount: 1 << 20), !chunk.isEmpty else { return false }
+                        try out.write(contentsOf: chunk)
+                        return true
+                    }) {}
                 }
             }
         }

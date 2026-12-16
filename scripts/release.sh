@@ -12,7 +12,7 @@
 #   - xcrun notarytool store-credentials snatch-cam
 #   - the update signing key in the Keychain (generate_keys --account snatch-cam; -f FILE to import it on another Mac).
 #     Lose it and installed copies can never be updated again: keep an export somewhere safe.
-#   - sentry auth login (for the crash symbols)
+#   - sentry auth login (for the crash symbols), and the project's DSN in .sentry-dsn
 set -euo pipefail
 cd "$(dirname "$0")/.."
 repo="wesbos/snatch-cam"
@@ -31,7 +31,13 @@ downloads="${SNATCH_DOWNLOAD_PREFIX:-https://github.com/$repo/releases/download/
 rm -rf "$out"; mkdir -p "$out/feed"
 python3 scripts/changelog.py notes "$version" > "$out/feed/Snatch-Cam.md"
 
+# What is built must be the commit that gets the tag, whatever happens in this folder during the minutes this takes.
+unchanged() { [ "$(git rev-parse HEAD)" = "$commit" ] && [ -z "$(git status --porcelain)" ] || die "the code changed while the release was being made; nothing was published"; }
+
 if [ -z "$dry" ]; then
+  # For trying out updates. Built into a real release they would cut everyone off from the next one.
+  for v in SNATCH_FEED_URL SNATCH_VERSION SNATCH_DOWNLOAD_PREFIX SNATCH_RELEASE_DIR SNATCH_SENTRY_DSN; do [ -z "${!v:-}" ] || die "$v is set; it is only for --dry-run"; done
+  [ -s .sentry-dsn ] || die "no .sentry-dsn: this release would send no crash reports"
   step "Checking that $tag can be released"
   [ -z "$(git status --porcelain)" ] || die "there are uncommitted changes"
   [ "$(git branch --show-current)" = main ] || die "releases are cut from main"
@@ -43,13 +49,16 @@ if [ -z "$dry" ]; then
   [ -n "$SIGN_IDENTITY" ] || die "no Developer ID Application certificate in the Keychain (see the top of this script)"
   export SIGN_IDENTITY
   xcrun notarytool history --keychain-profile "$profile" >/dev/null 2>&1 || die "no notarization credentials: run xcrun notarytool store-credentials $profile"
+  commit="$(git rev-parse HEAD)"
   step "Tests"
   scripts/ci-test.sh > "$out/tests.log" 2>&1 || { tail -40 "$out/tests.log"; die "the tests failed"; }
+  unchanged
 fi
 
 step "Building $version"
 SNATCH_VERSION="$version" SNATCH_UNIVERSAL=1 SNATCH_FEED_URL="$feed" SNATCH_OUT="$out" scripts/build-app.sh > "$out/build.log" 2>&1 || { tail -40 "$out/build.log"; die "the build failed"; }
 tail -3 "$out/build.log"
+[ -n "$dry" ] || unchanged
 app="$out/Snatch Cam.app"; dmg="$out/feed/Snatch-Cam.dmg"
 
 notarize() {
@@ -91,7 +100,7 @@ ids() { dwarfdump --uuid "$1" | awk '{print $2}' | sort; }
 sentry debug-files upload "$stage/symbols" --wait || die "the crash symbols did not upload (sentry auth login?)"
 
 step "Publishing $tag"
-git tag -a "$tag" -m "Snatch Cam $version"
+git tag -a "$tag" -m "Snatch Cam $version" "$commit"
 git push -q origin "$tag"
 # A draft until every file is up: "latest" must never point at a release without its appcast.
 gh release create "$tag" -R "$repo" --draft --title "Snatch Cam $version" --notes-file "$out/feed/Snatch-Cam.md" \

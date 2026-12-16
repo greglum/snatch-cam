@@ -84,11 +84,14 @@ public enum ExternalSync {
 
     /// Normalised cross-correlation of `b` against `a` for lags in `range` (b[i] ↔ a[i + lag]). Returns best lag, score
     /// and the best score at least `exclusion` away (how unambiguous the peak is).
-    static func bestLag(_ a: [Float], _ b: [Float], range: ClosedRange<Int>, exclusion: Int) -> (lag: Int, score: Float, runnerUp: Float) {
+    static func bestLag(_ a: [Float], _ b: [Float], range: ClosedRange<Int>, exclusion: Int, minOverlap: Int? = nil) -> (lag: Int, score: Float, runnerUp: Float) {
         var scores: [(Int, Float)] = []
+        // Scores are per sample, so a sliver of overlap at either end can beat the real match by chance: at least
+        // `minOverlap` has to overlap, by default half of the shorter sound.
+        let least = max(50, minOverlap ?? min(a.count, b.count) / 2)
         for lag in range {
             let i0 = max(0, -lag), i1 = min(b.count, a.count - lag)
-            guard i1 - i0 > 50 else { continue }
+            guard i1 - i0 > least else { continue }
             var dot: Float = 0
             b.withUnsafeBufferPointer { pb in a.withUnsafeBufferPointer { pa in
                 vDSP_dotpr(pb.baseAddress! + i0, 1, pa.baseAddress! + i0 + lag, 1, &dot, vDSP_Length(i1 - i0))
@@ -126,7 +129,11 @@ public enum ExternalSync {
         // lag (frames) of clip within the mic excerpt; the clock guess is at `window` seconds into the excerpt.
         let guess = Int((clockOffset + overlapStart - max(0, clockOffset + overlapStart - window)) * rate / Double(hop))
         let span = Int(window * rate / Double(hop))
-        let coarse = bestLag(em, ec, range: (guess - span)...(guess + span), exclusion: 40)
+        // Half of what overlaps by the clocks, and 5 s at least. (Not half of what was read: `m` has the window's margin in
+        // it, and a clip that runs on after the take overlaps only its end.)
+        let expected = min(ec.count, em.count - guess)
+        let coarse = bestLag(em, ec, range: (guess - span)...(guess + span), exclusion: 40,
+                             minOverlap: max(expected / 2, min(1_000, min(ec.count, em.count) / 2)))
         let conf = coarse.runnerUp > 0 ? Double(coarse.score / coarse.runnerUp) : 0
         if ProcessInfo.processInfo.environment["SNATCH_SYNC_DEBUG"] != nil {
             print("sync: clip \(c.count) mic \(m.count) samples; guess \(guess) lag \(coarse.lag) score \(coarse.score) runner-up \(coarse.runnerUp) conf \(conf)")

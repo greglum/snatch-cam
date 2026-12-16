@@ -166,6 +166,8 @@ public final class TakeSession: @unchecked Sendable {
     private var cap = Captures()
     private var out = Writers()
     private var manifest: TakeManifest?
+    /// Held while take.json is changed and saved. Always taken before `lock`, never inside it.
+    private let manifestLock = NSLock()
     private var _origin: TakeOrigin?
     private var _screenNTSC = false
     private var baseline = Baseline()
@@ -520,6 +522,51 @@ public final class TakeSession: @unchecked Sendable {
         func clock(_ seconds: Double) -> String { String(format: "%d:%02d", Int(seconds) / 60, Int(seconds) % 60) }
         var missing: Set<String> = []
         // Every file is finished whatever happens to the others: one failed movie must not leave the rest unplayable.
+        // The sound first: it takes no time, and a movie may have to wait for its encoder.
+        for a in config.audios {
+            var r = TakeReport.Audio(name: a.name, kind: a.source.kind)
+            let isMic = a.source.kind == .microphone
+            if let m = c.mics[a.name] { r.driftCorrection = m.micDrift }
+            if let t = c.tap, t.name == a.name {
+                r.driftCorrection = t.tap.drift
+                var st = t.tap.stats
+                st.framesCaptured -= base.tap.framesCaptured; st.silenceFramesGenerated -= base.tap.silenceFramesGenerated; st.framesTrimmed -= base.tap.framesTrimmed
+                let changes = (st.outputDeviceChanges ?? 0) - (base.tap.outputDeviceChanges ?? 0)
+                st.outputDeviceChanges = changes > 0 ? changes : nil
+                r.systemAudio = st
+                if changes > 0 { report.problems.append("\(a.name): the Mac's sound output changed \(changes)× during the take; a moment of system audio around each change may be missing") }
+            }
+            if var d = r.driftCorrection, let b = base.drift[a.name] {
+                d.discontinuities -= b.discontinuities; d.insertedFrames -= b.insertedFrames; d.droppedFrames -= b.droppedFrames; d.skippedFrames -= b.skippedFrames
+                r.driftCorrection = d
+            }
+            if let d = r.driftCorrection, d.discontinuities > 0, isMic {
+                report.problems.append("\(a.name): \(d.discontinuities) discontinuities (\(d.insertedFrames) frames of silence inserted, \(d.droppedFrames) dropped)")
+            }
+            // System audio runs all the time, so more than a moment missing from it means the tap is not working as it should.
+            if let d = r.driftCorrection, !isMic, d.insertedFrames + d.skippedFrames > 4_800 {
+                report.problems.append(String(format: "%@: %.1f s of system audio was missing in %d places (filled with silence)", a.name, Double(d.insertedFrames + d.skippedFrames) / 48_000, d.discontinuities))
+            }
+            if let wav = w.wavs[a.name] {
+                // After finish: it drains the writer's queue, so these count everything that arrived.
+                let sum = wav.finish(at: end)
+                r.clock = sum.clock
+                if !sum.wroteFile {
+                    missing.insert("\(a.name).wav")
+                    // A file that could not even be created (folder unwritable, disk full) is that, not silence.
+                    report.problems.append("\(a.name).wav: " + (sum.failure.map { "could not be written (\($0)); there is no file" }
+                                                                ?? "no audio arrived during the take; there is no file"))
+                } else {
+                    if let why = sum.failure { report.problems.append("\(a.name).wav: stopped being written (\(why))") }
+                    let ms = Double(sum.paddedFrames) / sum.sampleRate * 1000
+                    if ms > 10, isMic { report.problems.append("\(a.name).wav: first sample arrived \(Int(ms)) ms after t0 (padded with silence)") }
+                    if sum.gapFrames > 0, isMic { report.problems.append("\(a.name).wav: \(sum.gapFrames) frames of silence filled into gaps") }
+                    let tail = Double(sum.tailPaddedFrames) / sum.sampleRate
+                    if tail > 0.25, isMic { report.problems.append(String(format: "%@.wav: the last %.1f s are silence (the mic stopped delivering)", a.name, tail)) }
+                }
+            }
+            report.audios.append(r)
+        }
         for v in config.videos {
             var r = TakeReport.Video(name: v.name, kind: v.source.kind)
             if var s = c.screens.first(where: { $0.name == v.name })?.capture.stats {
@@ -548,62 +595,25 @@ public final class TakeSession: @unchecked Sendable {
                 } else if duration - ws.lastPTSSeconds > 1 {
                     report.problems.append(String(format: "%@.mov: the picture ends at %@ of a %@ take (the source stopped delivering)", v.name, clock(ws.lastPTSSeconds), clock(duration)))
                 }
+                if let n = ws.framesOutOfOrder { report.problems.append("\(v.name): \(n) frames left out (the camera sent them with a repeated or earlier time)") }
                 if ws.framesDroppedAtWriter > 0 { report.problems.append("\(v.name): encoder dropped \(ws.framesDroppedAtWriter) frames") }
                 for (t, n) in ws.audioBuffersDropped.sorted(by: { $0.key < $1.key }) where n > 0 { report.problems.append("\(v.name): audio \(t): \(n) buffers dropped at writer") }
             }
         }
-        for a in config.audios {
-            var r = TakeReport.Audio(name: a.name, kind: a.source.kind)
-            let isMic = a.source.kind == .microphone
-            if let m = c.mics[a.name] { r.driftCorrection = m.micDrift }
-            if let t = c.tap, t.name == a.name {
-                r.driftCorrection = t.tap.drift
-                var st = t.tap.stats
-                st.framesCaptured -= base.tap.framesCaptured; st.silenceFramesGenerated -= base.tap.silenceFramesGenerated; st.framesTrimmed -= base.tap.framesTrimmed
-                let changes = (st.outputDeviceChanges ?? 0) - (base.tap.outputDeviceChanges ?? 0)
-                st.outputDeviceChanges = changes > 0 ? changes : nil
-                r.systemAudio = st
-                if changes > 0 { report.problems.append("\(a.name): the Mac's sound output changed \(changes)× during the take; a moment of system audio around each change may be missing") }
-            }
-            if var d = r.driftCorrection, let b = base.drift[a.name] {
-                d.discontinuities -= b.discontinuities; d.insertedFrames -= b.insertedFrames; d.droppedFrames -= b.droppedFrames; d.skippedFrames -= b.skippedFrames
-                r.driftCorrection = d
-            }
-            if let d = r.driftCorrection, d.discontinuities > 0, isMic {
-                report.problems.append("\(a.name): \(d.discontinuities) discontinuities (\(d.insertedFrames) frames of silence inserted, \(d.droppedFrames) dropped)")
-            }
-            if let wav = w.wavs[a.name] {
-                // After finish: it drains the writer's queue, so these count everything that arrived.
-                let sum = wav.finish(at: end)
-                r.clock = sum.clock
-                if !sum.wroteFile {
-                    missing.insert("\(a.name).wav")
-                    // A file that could not even be created (folder unwritable, disk full) is that, not silence.
-                    report.problems.append("\(a.name).wav: " + (sum.failure.map { "could not be written (\($0)); there is no file" }
-                                                                ?? "no audio arrived during the take; there is no file"))
-                } else {
-                    if let why = sum.failure { report.problems.append("\(a.name).wav: stopped being written (\(why))") }
-                    let ms = Double(sum.paddedFrames) / sum.sampleRate * 1000
-                    if ms > 10, isMic { report.problems.append("\(a.name).wav: first sample arrived \(Int(ms)) ms after t0 (padded with silence)") }
-                    if sum.gapFrames > 0, isMic { report.problems.append("\(a.name).wav: \(sum.gapFrames) frames of silence filled into gaps") }
-                    let tail = Double(sum.tailPaddedFrames) / sum.sampleRate
-                    if tail > 0.25, isMic { report.problems.append(String(format: "%@.wav: the last %.1f s are silence (the mic stopped delivering)", a.name, tail)) }
-                }
-            }
-            report.audios.append(r)
-        }
 
         report.problems += seenWarnings.value.map(\.text)
-        let saved: Result<Void, Error> = lock.withLock {
-            guard var m = manifest else { return .success(()) }
+        // Not under `lock`: the window reads this session twelve times a second, and a slow drive would hold it up.
+        let saved: Result<Void, Error> = manifestLock.withLock {
+            guard var m = lock.withLock({ manifest }) else { return .success(()) }
             // A rating, note or marker saved to take.json while recording must survive this rewrite.
             if let disk = try? TakeManifest.load(config.folder) { m.rating = disk.rating ?? m.rating; m.note = disk.note ?? m.note }
-            m.status = "complete"
+            // A movie that could not be closed: the take stays unfinished, so the next launch recovers it.
+            m.status = report.videos.contains { $0.writer?.leftOpen == true } ? "recording" : "complete"
             m.durationSeconds = duration
             m.files.removeAll { missing.contains($0.name) }
             m.report = report
             m.pid = nil
-            manifest = m
+            lock.withLock { manifest = m }
             return Result { try m.save(to: config.folder) }
         }
         if case .failure(let e) = saved { report.problems.append("take.json could not be saved (\(Redact.describe(e)))") }
@@ -618,12 +628,13 @@ public final class TakeSession: @unchecked Sendable {
     /// Flags this moment of the running take. Saved to take.json at once (survives a crash).
     @discardableResult
     public func addMarker(_ label: String? = nil) throws -> TakeManifest.Marker {
-        try lock.withLock {
-            guard let origin = _origin, var m = manifest else { throw SnatchError.capture("not recording") }
+        try manifestLock.withLock {
+            let (o, running, folder) = lock.withLock { (_origin, manifest, _config.folder) }
+            guard let origin = o, var m = running else { throw SnatchError.capture("not recording") }
             let marker = TakeManifest.Marker(seconds: max(0, (HostClock.now() - origin.host).seconds), label: label)
             m.markers = (m.markers ?? []) + [marker]
-            try m.save(to: _config.folder)
-            manifest = m
+            try m.save(to: folder)
+            lock.withLock { manifest = m }
             return marker
         }
     }
