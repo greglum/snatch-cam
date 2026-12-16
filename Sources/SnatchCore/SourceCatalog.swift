@@ -68,7 +68,7 @@ public enum SourceCatalog {
     public static func cameras() -> [SourceInfo] {
         // Set on CI: macOS's camera service sometimes never answers on GitHub's (camera-less) runners, and waiting for it
         // holds up every test.
-        if ProcessInfo.processInfo.environment["SNATCH_NO_CAMERAS"] != nil { return [] }
+        if noDevices { return [] }
         let s = AVCaptureDevice.DiscoverySession(
             deviceTypes: [.external, .builtInWideAngleCamera, .continuityCamera, .deskViewCamera],
             mediaType: .video, position: .unspecified)
@@ -122,7 +122,11 @@ public enum SourceCatalog {
         return found ? nil : "\(entry.app) isn't running"
     }
 
+    /// Microphones are listed by the same service as cameras, so this skips both.
+    private static var noDevices: Bool { ProcessInfo.processInfo.environment["SNATCH_NO_DEVICES"] != nil }
+
     public static func microphones() -> [SourceInfo] {
+        if noDevices { return [] }
         let s = AVCaptureDevice.DiscoverySession(deviceTypes: [.microphone, .external], mediaType: .audio, position: .unspecified)
         // Our own private system-audio aggregate is visible to this process; it is not a microphone.
         return s.devices.filter { $0.localizedName != "Snatch Cam Tap" }.map { d in
