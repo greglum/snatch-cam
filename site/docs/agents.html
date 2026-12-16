@@ -1,0 +1,61 @@
+<h1>Agents (MCP)</h1>
+<p class="lead">AI agents such as Claude Code can run Snatch Cam: set up a scene, record a take, read the transcript and rate it. They connect over MCP, the Model Context Protocol.</p>
+
+<h2>Connect an agent</h2>
+<p>The MCP server is the <code>snatch</code> command, which is inside the app. For Claude Code, run this once in a terminal:</p>
+<pre><code>claude mcp add snatch-cam -- "/Applications/Snatch Cam.app/Contents/MacOS/snatch" mcp</code></pre>
+<p>Other agents take the same command in their MCP settings: the program is <code>/Applications/Snatch Cam.app/Contents/MacOS/snatch</code> and its one argument is <code>mcp</code>. It talks over standard input and output.</p>
+
+<h2>With the app open, or without it</h2>
+<p>When Snatch Cam is open, <code>snatch mcp</code> passes every request to the app. The agent and the window then share one recorder: a take the agent starts shows up in the window as it records, and it uses the app's camera, microphone and screen permissions. A plug icon with a green dot in the window's header shows that the server is on.</p>
+<p>When the app is closed, <code>snatch mcp</code> runs a recorder of its own. Its permissions then belong to whatever started it, such as your terminal app. If they are missing, see <a href="troubleshooting.html#permissions">Troubleshooting</a>.</p>
+<p>To make it always run its own recorder, use <code>snatch mcp --standalone</code>. Don't do that while the app is open: two recorders can't share a camera.</p>
+
+<h3>Turn it off</h3>
+<p>Open Settings (<kbd>⌘,</kbd>) and switch off <b>Let agents control Snatch Cam (MCP server)</b>, under Agents. It is on by default. While it is on, programs running as you on this Mac can list your sources, see preview frames, and start and stop takes.</p>
+<p>The app listens on 127.0.0.1 only, so other computers can't reach it. It writes the port and a token to <code>~/Library/Application Support/Snatch Cam/mcp-endpoint.json</code>, which only your user can read.</p>
+
+<h2>The tools</h2>
+<p>Most tools take an optional <code>project</code>: a project's name, or the start of it. Without one they use the current project.</p>
+<h3>Sources and projects</h3>
+<ul>
+<li><code>list_sources</code>: displays, cameras, mics, system audio and open windows, with the names to use in <code>update_scene</code>.</li>
+<li><code>list_projects</code>, <code>create_project</code>, <code>switch_project</code>.</li>
+<li><code>get_scene</code>: the project's sources and settings, and the size of 10 minutes of recording next to the free disk space.</li>
+<li><code>update_scene</code>: choose displays, windows, areas, cameras and mics, their settings, and which audio goes in which movie. See <a href="sources.html">Sources</a>. Not while recording.</li>
+</ul>
+<h3>Recording</h3>
+<ul>
+<li><code>start_recording</code>: starts a take. Set <code>max_seconds</code> so it stops by itself if the agent forgets.</li>
+<li><code>stop_recording</code>: stops it and returns a report of each file, with any problems.</li>
+<li><code>get_status</code>: whether a take is running, and its live health.</li>
+<li><code>add_marker</code>: marks this moment of the running take, with an optional label.</li>
+<li><code>get_preview_frame</code>: a picture of what a screen or camera sees now, to check the framing.</li>
+</ul>
+<h3>Takes</h3>
+<ul>
+<li><code>list_takes</code>: takes with their rating, note and problems. Filter by <code>good</code>, <code>bad</code> or <code>unrated</code>.</li>
+<li><code>get_take</code>: a take's files, sources, start timecode and health report.</li>
+<li><code>rate_take</code>: good, bad or clear, with an optional note.</li>
+<li><code>trash_take</code>: moves a take to the Trash. The agent has to pass <code>confirm: true</code>, and should only do it when you asked.</li>
+</ul>
+<h3>Transcripts</h3>
+<ul>
+<li><code>transcribe_take</code>, <code>transcribe_takes</code>: run transcription and the title again, for one take or for several.</li>
+<li><code>get_transcript</code>: the text, the title and the segments. With <code>words: true</code>, also the time of every word.</li>
+<li><code>segment_take</code>: finds the attempts, flubs and chatter again.</li>
+<li><code>search_transcripts</code>: searches what was said in every take.</li>
+<li><code>get_transcription_settings</code>, <code>update_transcription_settings</code>: which service transcribes and titles, and with which model. API keys can only be set by you, in the app's Settings or with <code>snatch config</code>.</li>
+</ul>
+<h3>Maintenance</h3>
+<ul>
+<li><code>rescan_project</code>: rebuilds the take list from the folders on disk, after you moved or copied some by hand.</li>
+<li><code>recover_takes</code>: finishes takes cut off by a crash or power cut. This also happens by itself when the server starts.</li>
+</ul>
+
+<h2>Things to ask for</h2>
+<ul>
+<li>“Record my main display and the camera for 30 seconds, then tell me if anything went wrong.”</li>
+<li>“Which of today's takes have a clean intro? Mark the best one good.”</li>
+<li>“Find the take where I said ‘grid template areas’.”</li>
+</ul>

@@ -10,6 +10,20 @@ import changelog
 ROOT = pathlib.Path(__file__).parent.parent
 REPO = "https://github.com/wesbos/snatch-cam"
 DMG = f"{REPO}/releases/latest/download/Snatch-Cam.dmg"
+# The docs, in reading order: site/docs/NAME.html (a fragment that starts with its <h1>), its menu label and the
+# description that search engines and link previews show. The app's Help menu opens /docs/.
+DOCS = [
+    ("index", "Overview", "How to record with Snatch Cam, one task at a time."),
+    ("getting-started", "Getting started", "Install Snatch Cam, allow it to record, and make your first take."),
+    ("sources", "Sources", "Record displays, windows, areas, cameras, mics and system audio, and choose which audio goes in which movie."),
+    ("takes", "Takes", "What is in a take's folder, and how to rate, mark, search and play takes."),
+    ("transcripts", "Transcripts and titles", "How takes are transcribed, titled and split into attempts, and which services can do it."),
+    ("importing", "Importing footage", "Bring in clips from an Insta360 or another camera's card, synced to your takes by sound."),
+    ("editing", "Editing the files", "Timecode, sync and frame rates: using Snatch Cam's files in DaVinci Resolve and other editors."),
+    ("cli", "The snatch command", "Record, list takes, transcribe and search from the terminal with the snatch command."),
+    ("agents", "Agents (MCP)", "Let Claude Code and other AI agents run Snatch Cam over MCP, and the tools they get."),
+    ("troubleshooting", "Troubleshooting", "Fixes for permissions, silent mics and cameras, and takes that were cut off."),
+]
 PAGE = """<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -21,14 +35,14 @@ PAGE = """<!DOCTYPE html>
 <meta property="og:description" content="{description}">
 <meta property="og:image" content="https://snatch.camera/share.jpg">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="icon.png">
-<link rel="stylesheet" href="style.css">
+<link rel="icon" href="/icon.png">
+<link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<header class="bar"><div class="wrap top"><a class="home" href="./"><img src="icon.png" alt="" width="48" height="48"><span>Snatch Cam<small>// Rec</small></span></a>
-<a href="changelog.html">Changelog</a><a href="{repo}">GitHub</a><a class="hazard" href="./#install"><span>Get the app</span></a></div></header>
+<header class="bar"><div class="wrap top"><a class="home" href="/"><img src="/icon.png" alt="" width="48" height="48"><span>Snatch Cam<small>// Rec</small></span></a>
+<a href="/docs/">Docs</a><a href="/changelog.html">Changelog</a><a href="{repo}">GitHub</a><a class="hazard" href="/#install"><span>Get the app</span></a></div></header>
 <main>{body}</main>
-<footer><div class="wrap"><span class="by">Made by <a href="https://wesbos.com">Wes Bos</a></span><a href="privacy.html">Privacy</a><a href="{repo}/issues">Report a problem</a><a href="{repo}/releases">All versions</a></div></footer>
+<footer><div class="wrap"><span class="by">Made by <a href="https://wesbos.com">Wes Bos</a></span><a href="/privacy.html">Privacy</a><a href="{repo}/issues">Report a problem</a><a href="{repo}/releases">All versions</a></div></footer>
 </body>
 </html>
 """
@@ -72,7 +86,7 @@ def main():
     out = ROOT / "dist" / "site"
     shutil.rmtree(out, ignore_errors=True); out.mkdir(parents=True)
     for f in (ROOT / "site").iterdir():
-        if f.is_dir(): shutil.copytree(f, out / f.name)
+        if f.is_dir(): shutil.copytree(f, out / f.name, ignore=shutil.ignore_patterns("*.html"))
         elif f.suffix != ".html": shutil.copy(f, out)
 
     if version:
@@ -88,6 +102,7 @@ def main():
                    f'<li>To hear about the first release, choose Watch › Custom › Releases <a href="{REPO}">on GitHub</a>.</li>')
     about = "A Mac recorder that captures every screen, camera and mic at once, each to its own synced file."
     def write(name, title, description, body):
+        (out / name).parent.mkdir(parents=True, exist_ok=True)
         (out / name).write_text(PAGE.format(title=title, description=description, body=body, repo=REPO))
     write("index.html", "Snatch Cam: record every screen, camera and mic at once", about,
           (ROOT / "site/index.html").read_text().replace("{{download}}", download).replace("{{note}}", note).replace("{{install}}", install))
@@ -98,6 +113,19 @@ def main():
     shown = [r for r in changelog.versions((ROOT / "CHANGELOG.md").read_text()) if version and num(r[0]) <= num(version)]
     body = "".join(f'<h2 id="v{v}">{v}{f"<time>{d}</time>" if d else ""}</h2>{markdown(b)}' for v, d, b in shown) or "<p>No releases yet.</p>"
     write("changelog.html", "Changelog · Snatch Cam", "Every Snatch Cam release.", f'<div class="wrap"><article class="doc"><h1>Changelog</h1>{body}</article></div>')
+
+    # Each doc gets the list of all of them beside it, and a link on to the next one.
+    href = lambda name: "/docs/" if name == "index" else f"/docs/{name}.html"
+    current = ' aria-current="page"'
+    pages = '<ul class="pages">' + "".join(f'<li><a href="{href(n)}">{l}</a><span>{d}</span></li>' for n, l, d in DOCS[1:]) + "</ul>"
+    for i, (name, label, description) in enumerate(DOCS):
+        menu = "".join(f'<li><a href="{href(n)}"{current if n == name else ""}>{l}</a></li>' for n, l, _ in DOCS)
+        after = DOCS[i + 1] if i + 1 < len(DOCS) else None
+        pager = f'<p class="next"><a href="{href(after[0])}">Next: {after[1]}</a></p>' if after else ""
+        title = "Docs · Snatch Cam" if name == "index" else f"{label} · Snatch Cam docs"
+        write(f"docs/{name}.html", title, description,
+              f'<div class="wrap docs"><nav class="toc" aria-label="Docs"><ul>{menu}</ul></nav>'
+              f'<article class="doc">{(ROOT / "site/docs" / f"{name}.html").read_text().replace("{{pages}}", pages)}{pager}</article></div>')
     print(f"built dist/site ({'version ' + version if version else 'no release yet'})")
 
 main()

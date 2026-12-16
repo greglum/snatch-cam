@@ -1,0 +1,60 @@
+<h1>Takes</h1>
+<p class="lead">Every time you record, you get a take: a folder with one file for each source. Takes is where you play them back, rate them and find what you said.</p>
+
+<h2>Open Takes</h2>
+<p>Press <kbd>⌘T</kbd>, or click the film icon in the header. Takes opens at the bottom of the main window. To give it a window of its own, click <b>Open in its own window</b> in its header. <b>Dock at the bottom of the main window</b> puts it back.</p>
+<p>The list shows every take in the project, newest first, with its title once it has one. A take with problems has an amber warning sign. Select it to read them.</p>
+
+<h2>Play a take</h2>
+<ul>
+<li>Select a take to play it. Click another angle to switch to it: playback stays at the same moment.</li>
+<li>Click <b>⊞</b> to play every angle at once. The one you select plays the sound.</li>
+<li>The strip of frames under the player shows the whole take. Click or drag on it to jump.</li>
+<li>The colored strip under that shows the take's <a href="transcripts.html#segments">segments</a>: green for a good attempt, amber for an earlier attempt or a flub, grey for chatter, and faint for no talking. Hover for its label, and click to jump there.</li>
+<li>The transcript is next to the player. Click the time above a paragraph to play from there.</li>
+</ul>
+
+<h2 id="keys">Keys</h2>
+<div class="scroll"><table>
+<thead><tr><th>Keys</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>Previous or next take.</td></tr>
+<tr><td><kbd>G</kbd> <kbd>B</kbd></td><td>Rate the selected take good or bad. Press again to clear it.</td></tr>
+<tr><td><kbd>J</kbd> <kbd>K</kbd> <kbd>L</kbd></td><td>Play backwards, pause, play. Press <kbd>J</kbd> or <kbd>L</kbd> again to go faster, up to 8×.</td></tr>
+<tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>One frame back or forward.</td></tr>
+<tr><td><kbd>⇧←</kbd> <kbd>⇧→</kbd></td><td>One second back or forward.</td></tr>
+<tr><td><kbd>[</kbd> <kbd>]</kbd></td><td>Previous or next segment.</td></tr>
+<tr><td><kbd>⇧]</kbd></td><td>Next good segment.</td></tr>
+</tbody></table></div>
+
+<h2>Rate takes</h2>
+<p>Rate a take with <kbd>G</kbd> or <kbd>B</kbd>, the <b>Good</b> and <b>Bad</b> buttons, or by right-clicking it. Then use the filters at the top of the list to show only good, bad or unrated takes.</p>
+<p>Stopping a take with <kbd>⌥⌘B</kbd> rates it bad straight away.</p>
+<p>A rating can have a note, such as “use this intro”. Notes are set from <a href="cli.html">the snatch command</a> or by <a href="agents.html">an agent</a>: <code>snatch take rate 3 good --note "use this intro"</code>.</p>
+
+<h2>Search what you said</h2>
+<p>Type in <b>Search what you said</b> at the top of the list and press <kbd>Return</kbd>. It finds the takes whose transcript or title has all the words. Put words in quotes to find an exact phrase, and end a word with <code>*</code> to find every word that starts with it.</p>
+
+<h2>Markers</h2>
+<p>Press <kbd>⌥⌘M</kbd> while recording to mark a moment, such as a mistake to cut. The bottom of the window says <b>Marker at 2:14</b>. Markers are also in the menu bar's menu.</p>
+<p>Markers are saved in the take's <code>take.json</code>, in seconds from the start. Takes doesn't show them, and they are not in the movie files. If the Mac sleeps during a take, Snatch Cam adds markers where it slept and woke.</p>
+
+<h2>Delete a take</h2>
+<p>Right-click a take and choose <b>Move to Trash…</b>. All its files go to the macOS Trash, and you can put them back from there.</p>
+
+<h2 id="folder">What is in a take's folder</h2>
+<p>Each project folder has a <code>takes</code> folder, with one folder per take, such as <code>takes/007 2026-12-08 14.22.10</code>: the take's number, then the date and time it started. Right-click a take and choose <b>Show in Finder</b> to open it.</p>
+<div class="scroll"><table>
+<thead><tr><th>File</th><th>What it is</th></tr></thead>
+<tbody>
+<tr><td><code>SCREEN.mov</code>, <code>SCREEN 2.mov</code>…</td><td>One for each display.</td></tr>
+<tr><td><code>AREA.mov</code>, <code>SAFARI.mov</code>…</td><td>One for each area, and one for each window, named after its app.</td></tr>
+<tr><td><code>TALKING HEAD.mov</code>, <code>CAMERA 2.mov</code>…</td><td>One for each camera.</td></tr>
+<tr><td><code>MIC.wav</code>, <code>MIC 2.wav</code>…, <code>SYSTEM.wav</code></td><td>Each mic, and the system audio, as 48 kHz 24-bit WAV.</td></tr>
+<tr><td><code>take.json</code></td><td>The take's details: its sources, start timecode, rating and note, markers, and any problems.</td></tr>
+<tr><td><code>transcript.txt</code>, <code>.srt</code>, <code>.json</code></td><td>The <a href="transcripts.html">transcript</a>: plain text, subtitles, and every word with its time.</td></tr>
+<tr><td><code>summary.md</code></td><td>The take's title.</td></tr>
+<tr><td><code>segments.json</code></td><td>The attempts, flubs and chatter in the take.</td></tr>
+<tr><td><code>external/</code></td><td>Clips <a href="importing.html">imported</a> from other cameras.</td></tr>
+</tbody></table></div>
+<p>Files you rename in the ⋯ settings of a source have your name instead. You can open, copy or edit any of these files: they are ordinary files. If you move take folders by hand, run <code>snatch rescan</code> so the list matches.</p>

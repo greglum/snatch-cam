@@ -1,0 +1,40 @@
+<h1>Editing the files</h1>
+<p class="lead">Snatch Cam's files are ordinary movies and WAVs. They all start at the same moment and carry the same timecode, so an editor can line them up for you.</p>
+
+<h2>What you get</h2>
+<ul>
+<li>A <code>.mov</code> for each display, window, area and camera. They are HEVC unless you chose H.264 or ProRes in <a href="sources.html">a source's settings</a>.</li>
+<li>A <code>.wav</code> for each mic and for the system audio: 48 kHz, 24-bit Broadcast WAV.</li>
+<li>Each movie also carries the audio you chose for it, so it plays and edits on its own. By default that is all of it, one track per source.</li>
+</ul>
+<p>Every file in a take starts at exactly the same moment. You can put them all on a timeline at zero and they line up.</p>
+
+<h2>Timecode</h2>
+<p>Each movie has a timecode track, and each WAV has the same start time in its Broadcast WAV header. The timecode is the time of day when the take started, such as <code>14:22:10:05</code>. The take's <code>take.json</code> has it too.</p>
+<p>The timecode counts frames at the frame rate of the take's first screen or camera, without drop frame.</p>
+
+<h2>In DaVinci Resolve</h2>
+<ol>
+<li>Drag the take's folder into the Media Pool.</li>
+<li>Select the take's files.</li>
+<li>Right-click and choose <b>Create New Multicam Clip Using Selected Clips…</b>.</li>
+<li>Set <b>Angle Sync</b> to <b>Timecode</b>, and click <b>Create</b>.</li>
+</ol>
+<p>Or put the files on a timeline yourself: they all start at the same point, so line up their first frames. Premiere Pro and Final Cut Pro can also make a multicam clip synced by timecode.</p>
+
+<h2>Frame rates</h2>
+<p>Screens are recorded at a steady 30 fps by default, or 60 if you choose. When nothing on the screen moves, the last frame is repeated, so the frame rate never drops.</p>
+<p>Many cameras run at 29.97 or 59.94 fps rather than 30 or 60. When your first camera does, Snatch Cam records the screens at the matching rate too: 30 becomes 29.97, and 60 becomes 59.94. Set the screens and the camera to the same frame rate and every movie in the take has one rate, so the editor never has to drop or repeat frames.</p>
+
+<h2>Audio sync</h2>
+<p>Every mic has its own clock, and they drift apart: one hour can be a quarter of a second off. Snatch Cam corrects each mic onto the Mac's clock while it records, so a long take stays in sync to the end.</p>
+<p>System audio is timed to when you heard it from your speakers, so a sound effect lines up with your reaction to it.</p>
+
+<h2>Clips from other cameras</h2>
+<p>Clips <a href="importing.html">imported</a> from another camera keep their own timecode, if they have any. Snatch Cam lines them up in its own player, and writes each clip's offset from the take's start into <code>take.json</code>. In your editor, sync them by sound: in Resolve, select a take's mic WAV and the clip, right-click, and choose <b>Auto Sync Audio › Based on Waveform</b>.</p>
+
+<h2>Screen recordings from before 0.3.3</h2>
+<p>Before version 0.3.3, screen recordings came out a little washed out: greys were lighter than on the screen. Newer recordings match the screen. To fix an older one, set its input gamma to Rec. 709, gamma 2.4. If you corrected for this in your editor, leave that correction off new recordings.</p>
+
+<h2>Segments and markers</h2>
+<p>Segments and markers stay in Snatch Cam's own files (<code>segments.json</code> and <code>take.json</code>). They are not added to the movies, and nothing is ever cut.</p>
