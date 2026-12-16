@@ -64,6 +64,7 @@ Each project folder has a `takes` folder, with one folder per take, such as `tak
 | `transcript.txt`, `.srt`, `.json` | The [transcript](transcripts.md): plain text, subtitles, and every word with its time. |
 | `summary.md` | The take's title. |
 | `segments.json` | The attempts, flubs and chatter in the take. |
+| `activity.jsonl`, `pointer.csv` | What was happening on the recorded screens: windows, clicks, scrolling and the pointer. See [Screen activity](activity.md). |
 | `external/` | Clips [imported](importing.md) from other cameras. |
 
-Files you rename in the ⋯ settings of a source have your name instead. You can open, copy or edit any of these files: they are ordinary files. If you move take folders by hand, run `snatch rescan` so the list matches.
+Window titles in `activity.jsonl` can be private: read [before you share a take](activity.md#before-you-share-a-take). Files you rename in the ⋯ settings of a source have your name instead. You can open, copy or edit any of these files: they are ordinary files. If you move take folders by hand, run `snatch rescan` so the list matches.

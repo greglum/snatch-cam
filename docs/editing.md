@@ -45,6 +45,10 @@ Clips [imported](importing.md) from another camera keep their own timecode, if t
 
 Before version 0.3.3, screen recordings came out a little washed out: greys were lighter than on the screen. Newer recordings match the screen. To fix an older one, set its input gamma to Rec. 709, gamma 2.4. If you corrected for this in your editor, leave that correction off new recordings.
 
-## Segments and markers
+## Crops and zooms from screen activity
 
-Segments and markers stay in Snatch Cam's own files (`segments.json` and `take.json`). They are not added to the movies, and nothing is ever cut.
+Each take of a screen also saves where the focused window was, and where you clicked, dragged and scrolled, in pixels of the movie. That is what you need to crop to a window or zoom in on a click. Editors don't read it themselves: an AI agent can, or a script of your own. See [Screen activity](activity.md).
+
+## Segments, markers and activity
+
+Segments, markers and screen activity stay in Snatch Cam's own files (`segments.json`, `take.json`, `activity.jsonl` and `pointer.csv`). They are not added to the movies, and nothing is ever cut.

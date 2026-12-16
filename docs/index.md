@@ -7,6 +7,7 @@ New to it? Start with [Getting started](getting-started.md). It takes about five
 - [Getting started](getting-started.md): install Snatch Cam, allow it to record, and make your first take.
 - [Sources](sources.md): record displays, windows, areas, cameras, mics and system audio, and choose which audio goes in which movie.
 - [Takes](takes.md): what is in a take's folder, and how to rate, mark, search and play takes.
+- [Screen activity](activity.md): what was on the screen during a take, for an editor or an agent to crop and zoom by, and how to turn it off.
 - [Transcripts and titles](transcripts.md): how takes are transcribed, titled and split into attempts, and which services can do it.
 - [Importing footage](importing.md): bring in clips from an Insta360 or another camera's card, synced to your takes by sound.
 - [Editing the files](editing.md): timecode, sync and frame rates, for DaVinci Resolve and other editors.

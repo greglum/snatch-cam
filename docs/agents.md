@@ -57,6 +57,7 @@ Most tools take an optional `project`: a project's name, or the start of it. Wit
 - `transcribe_take`, `transcribe_takes`: run transcription and the title again, for one take or for several.
 - `get_transcript`: the text, the title and the segments. With `words: true`, also the time of every word.
 - `segment_take`: finds the attempts, flubs and chatter again.
+- `get_activity`: what was on the screen during a part of a take: the focused window and where it was, the other windows, clicks, drags and scrolling, in pixels of the movie. Takes `from`, `to`, `movie` and `transcript`. See [Screen activity](activity.md).
 - `search_transcripts`: searches what was said in every take.
 - `get_transcription_settings`, `update_transcription_settings`: which service transcribes and titles, and with which model. API keys can only be set by you, in the app's Settings or with `snatch config`.
 
@@ -64,6 +65,10 @@ Most tools take an optional `project`: a project's name, or the start of it. Wit
 
 - `rescan_project`: rebuilds the take list from the folders on disk, after you moved or copied some by hand.
 - `recover_takes`: finishes takes cut off by a crash or power cut. This also happens by itself when the server starts.
+
+## Teach it to edit
+
+`snatch skill install` installs a skill that explains takes and screen activity to Claude Code, in `~/.claude/skills`. With it, an agent can find the window you were talking about and turn it into a crop or a zoom. See [Screen activity](activity.md#for-agents).
 
 ## Things to ask for
 

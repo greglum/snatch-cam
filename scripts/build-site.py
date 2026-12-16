@@ -17,6 +17,7 @@ DOCS = [
     ("getting-started", "Getting started"),
     ("sources", "Sources"),
     ("takes", "Takes"),
+    ("activity", "Screen activity"),
     ("transcripts", "Transcripts and titles"),
     ("importing", "Importing footage"),
     ("editing", "Editing the files"),

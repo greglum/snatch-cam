@@ -58,8 +58,8 @@ After a take, `snatch record` transcribes it and writes a title, like the app. A
 
 ### Recording
 
-- `snatch record [--seconds N] [--project NAME] [OPTIONS] [--no-post]`: record a take in the current project. Options given here change this take only.
-- `snatch record --out DIR [--seconds N] OPTIONS`: record into a folder, outside any project. It is not transcribed. It refuses a folder that already holds a take, unless you add `--force`, which moves the old files to the Trash.
+- `snatch record [--seconds N] [--project NAME] [OPTIONS] [--no-post] [--no-activity]`: record a take in the current project. Options given here change this take only.
+- `snatch record --out DIR [--seconds N] OPTIONS`: record into a folder, outside any project. It is not transcribed, and it saves [screen activity](activity.md) unless you add `--no-activity`: it doesn't follow the setting. It refuses a folder that already holds a take, unless you add `--force`, which moves the old files to the Trash.
 - `snatch preview screen|camera|NAME [--out FILE]`: save a JPEG of what a source sees now.
 
 `snatch record` stops on Ctrl-C, when it is sent `kill`, or when the terminal closes. The take is finished properly in each case.
@@ -79,6 +79,12 @@ After a take, `snatch record` transcribes it and writes a title, like the app. A
 - `snatch transcribe N`: transcribe take N again, and write its title. `--missing` does every take without a transcript, `--all` every take. `--provider ID` picks the service.
 - `snatch segments N [--redo]`: the attempts, flubs and chatter in take N.
 - `snatch config`, and the rest of the `config` commands, are on [Transcripts and titles](transcripts.md#choose-a-service).
+
+### Screen activity
+
+- `snatch activity N|FOLDER [--from T] [--to T] [--movie NAME] [--transcript]`: the windows, clicks and scrolling during take N, or in any take's folder, as short lines. `T` is seconds or a time like `1:30`. See [Screen activity](activity.md#read-it).
+- `snatch config activity on|no-titles|off`: save screen activity with each take, without window titles, or not at all. `snatch record --no-activity` leaves it out of one take.
+- `snatch skill`: prints instructions that teach an agent to use it. `snatch skill install [FOLDER]` installs them as a skill, by default in `~/.claude/skills`.
 
 ### Other
 
@@ -110,3 +116,4 @@ These work with `snatch scene set` and `snatch record`.
 - `--json` prints the result as JSON. `snatch record --status-json` prints one line of JSON a second while recording. With either, everything meant for people goes to standard error.
 - The exit status is 0 when it worked, 1 when it failed, and 3 when it worked with something to report, such as a take saved with problems.
 - A value for `--seconds` that isn't a number fails, rather than recording until the disk is full.
+- Give each option once. An option given twice is refused, rather than one of them being ignored. Only `--audio-in` can be repeated.

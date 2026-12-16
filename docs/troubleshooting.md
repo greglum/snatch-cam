@@ -57,7 +57,7 @@ If Snatch Cam couldn't open the devices, the bar above the previews says why, wi
 
 Snatch Cam saves its files every two seconds as it records. If the app crashes, or the Mac loses power, the take is safe up to at most the last two seconds.
 
-The next time Snatch Cam opens, it finishes those takes. The bottom bar says **Recovered 1 interrupted take**, and Takes marks it with a bandage icon. A take that can't be finished stays interrupted, says why, and is tried again next time. You can also run `snatch recover`.
+The next time Snatch Cam opens, it finishes those takes. The bottom bar says **Recovered 1 interrupted take**, and Takes marks it with a bandage icon. A take that can't be finished yet, for example because its drive isn't connected, stays interrupted, says why, and is tried again next time. You can also run `snatch recover`.
 
 ### The Mac went to sleep during a take
 
