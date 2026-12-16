@@ -12,6 +12,7 @@
 #   - xcrun notarytool store-credentials snatch-cam
 #   - the update signing key in the Keychain (generate_keys --account snatch-cam; -f FILE to import it on another Mac).
 #     Lose it and installed copies can never be updated again: keep an export somewhere safe.
+#   - sentry auth login (for the crash symbols)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 repo="wesbos/snatch-cam"
@@ -80,6 +81,14 @@ grep -q 'sparkle:edSignature' "$out/feed/appcast.xml" || die "the appcast has no
 (cd "$out/feed" && shasum -a 256 Snatch-Cam.dmg | tee SHA256SUMS)
 
 if [ -n "$dry" ]; then printf '\ndry run: %s is in %s, nothing was published\n' "$tag" "$out"; exit 0; fi
+
+step "Crash symbols"
+# Without them a crash report from this build is only addresses. One file per chip: Sentry refuses a universal one.
+dsym="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)/SnatchCam.dSYM/Contents/Resources/DWARF/SnatchCam"
+for arch in arm64 x86_64; do mkdir -p "$stage/symbols/$arch"; lipo -thin "$arch" "$dsym" -output "$stage/symbols/$arch/SnatchCam"; done
+ids() { dwarfdump --uuid "$1" | awk '{print $2}' | sort; }
+[ "$(ids "$dsym")" = "$(ids "$app/Contents/MacOS/SnatchCam")" ] || die "the crash symbols are not from this build"
+sentry debug-files upload "$stage/symbols" --wait || die "the crash symbols did not upload (sentry auth login?)"
 
 step "Publishing $tag"
 git tag -a "$tag" -m "Snatch Cam $version"
