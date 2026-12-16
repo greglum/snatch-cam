@@ -2,6 +2,13 @@
 
 Every release, newest first. `scripts/release.sh` takes a version's notes from here: they become the GitHub release, the website's changelog and what the app shows before it updates.
 
+## 0.3.11 — 2026-12-16
+
+- **Takes are easier to tell apart.** Each has a picture from its movie, its length and more of its title, and the open one is outlined. The list and the transcript now have headings.
+- **Takes opens by itself after a project's first take**, so you see where it went.
+- **The sidebar shows what will be recorded:** each movie's real size and frame rate with your settings. It showed what the display could do, which looked like the recording's size. That is now at the top of the source's settings.
+- The docs, changelog and privacy pages on the website are plainer and easier to read.
+
 ## 0.3.10 — 2026-12-16
 
 Five fixes by @greglum:
