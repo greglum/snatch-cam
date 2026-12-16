@@ -4,6 +4,8 @@
 
 A multi-source video recorder for macOS, for people who make videos and can't afford to lose a take.
 
+[![Watch the 51-second walkthrough of Snatch Cam](assets/walkthrough.jpg)](https://snatch.camera/walkthrough.mp4)
+
 - Record any number of displays, cameras, microphones and system audio at once. Each source goes to its own file, all on one clock, with a shared timecode.
 - Choose which audio is embedded in which movie. Every mic also gets its own WAV.
 - Files are playable at every moment, even after a crash or power cut (fragmented MOV). Audio drift is corrected onto the host clock.
@@ -82,7 +84,7 @@ snatch project use pod                                  # switch by unique prefi
 ```
 
 Every take is a folder: `takes/007 2026-12-08 14.22.10/` holding one file per armed source:
-- **`SCREEN.mov`**, **`SCREEN 2.mov`**…: one per display, HEVC 10-bit.
+- **`SCREEN.mov`**, **`SCREEN 2.mov`**…: one per display, HEVC 10-bit (8-bit on Intel, where the encoder can't keep up with 10).
 - **`TALKING HEAD.mov`**, **`CAMERA 2.mov`**…: one per camera.
 - **`MIC.wav`**, **`MIC 2.wav`**…, **`SYSTEM.wav`**: 24-bit Broadcast WAV, always written.
 - **`take.json`**: sources, device fingerprints, health report, rating.
