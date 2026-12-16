@@ -239,7 +239,7 @@ public enum MCPRelay {
                 for try await line in MCPServer.lines(FileHandle.standardInput.bytes) {
                     // One task per line: the agent can ask for status or stop while a long call is still running.
                     group.addTask {
-                        if let reply = await forward(line, endpoint) { out.mutate { $0.write(reply + Data([0x0A])) } }
+                        if let reply = await forward(line, endpoint) { out.mutate { try? $0.write(contentsOf: reply + Data([0x0A])) } }
                     }
                 }
             } catch {}

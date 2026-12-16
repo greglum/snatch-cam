@@ -51,7 +51,7 @@ public final class MCPServer: @unchecked Sendable {
                     group.addTask { if let reply = await self.handle(data: line) { self.send(reply) } }
                 }
             } catch {
-                FileHandle.standardError.write(Data("mcp: stdin error \(error)\n".utf8))
+                try? FileHandle.standardError.write(contentsOf: Data("mcp: stdin error \(error)\n".utf8))
             }
             // stdin closed: never leave a take running without anyone to stop it (before waiting for slow requests).
             if controller.isRecording, let s = try? await controller.stop() { controller.processInBackground(folder: s.folder) }
@@ -80,7 +80,7 @@ public final class MCPServer: @unchecked Sendable {
     private func send(_ obj: [String: Any]) {
         guard var data = try? JSONSerialization.data(withJSONObject: obj, options: [.withoutEscapingSlashes]) else { return }
         data.append(0x0A)
-        writeLock.withLock { out.write(data) }
+        writeLock.withLock { try? out.write(contentsOf: data) }
     }
 
     static func rpcError(id: Any?, _ code: Int, _ message: String) -> [String: Any] {
