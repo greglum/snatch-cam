@@ -93,7 +93,9 @@ plutil -lint "$plist" >/dev/null
 # Sign with a real identity when there is one: macOS remembers privacy permissions by the signing identity, so
 # they survive rebuilds. Ad-hoc signatures are tied to the exact build, and every rebuild asks again.
 # Override with SIGN_IDENTITY="..." (or "-" for ad hoc).
-identity="${SIGN_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/Apple Development|Developer ID Application/ {print $2; exit}' || true)}"
+# Developer ID first: the released app has it, and with any other signature macOS refuses this build the permissions that
+# app was given, and shows no second entry to turn on.
+identity="${SIGN_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/Developer ID Application/ && !id {id = $2} /Apple Development/ && !dev {dev = $2} END {print id ? id : dev}' || true)}"
 identity="${identity:--}"
 sign=(--force --sign "$identity")
 entitle=()
