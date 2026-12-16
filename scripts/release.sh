@@ -95,5 +95,6 @@ curl -fsSL -o "$check/Snatch-Cam.dmg" "https://github.com/$repo/releases/latest/
 curl -fsSL -o "$check/appcast.xml" "https://github.com/$repo/releases/latest/download/appcast.xml"
 cmp "$check/Snatch-Cam.dmg" "$dmg"; cmp "$check/appcast.xml" "$out/feed/appcast.xml"
 step "Website"
-scripts/deploy-site.sh || echo "the release is out, but the website still shows the old version: run scripts/deploy-site.sh" >&2
+# Told the version: GitHub can take a moment to call it the latest.
+scripts/deploy-site.sh --release "$version" || echo "the release is out, but the website still shows the old version: run scripts/deploy-site.sh" >&2
 echo "released: https://github.com/$repo/releases/tag/$tag"
