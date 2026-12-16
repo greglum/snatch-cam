@@ -59,7 +59,7 @@ After a take, `snatch record` transcribes it and writes a title, like the app. A
 ### Recording
 
 - `snatch record [--seconds N] [--project NAME] [OPTIONS] [--no-post] [--no-activity]`: record a take in the current project. Options given here change this take only.
-- `snatch record --out DIR [--seconds N] OPTIONS`: record into a folder, outside any project. It is not transcribed, and it saves [screen activity](activity.md) unless you add `--no-activity`: it doesn't follow the setting. It refuses a folder that already holds a take, unless you add `--force`, which moves the old files to the Trash.
+- `snatch record --out DIR [--seconds N] OPTIONS`: record into a folder, outside any project. It is not transcribed. It refuses a folder that already holds a take, unless you add `--force`, which moves the old files to the Trash.
 - `snatch preview screen|camera|NAME [--out FILE]`: save a JPEG of what a source sees now.
 
 `snatch record` stops on Ctrl-C, when it is sent `kill`, or when the terminal closes. The take is finished properly in each case.
