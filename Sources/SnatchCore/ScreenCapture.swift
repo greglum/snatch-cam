@@ -18,10 +18,40 @@ public struct ScreenCaptureStats: Codable, Sendable {
     public var bitDepth: Int?
 }
 
-/// Captures one display with ScreenCaptureKit and turns its change-driven frames into a constant frame rate.
+/// Captures one display, an area of it, or one window with ScreenCaptureKit and turns its change-driven frames into a constant frame rate.
 /// The pacer emits exactly one frame per 1/fps slot measured from the take origin, repeating the last frame when idle.
 public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
-    public let displayID: CGDirectDisplayID
+    public enum Target: Sendable, Equatable {
+        case display(CGDirectDisplayID, area: ScreenArea?)
+        case window(CGWindowID)
+
+        /// What to capture, and which part of it (in points).
+        func filter() async throws -> (SCContentFilter, part: CGRect?) {
+            switch self {
+            case .display(let id, let area):
+                let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+                guard let display = content.displays.first(where: { $0.displayID == id }) else {
+                    throw SnatchError.notFound("the display is asleep or disconnected (id \(id))")
+                }
+                let k = SourceCatalog.pixelsPerPoint(id)
+                return (SCContentFilter(display: display, excludingWindows: []),
+                        area.map { CGRect(x: Double($0.x) / k, y: Double($0.y) / k, width: Double($0.width) / k, height: Double($0.height) / k) })
+            case .window(let id):
+                let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+                guard let window = content.windows.first(where: { $0.windowID == id }) else { throw SnatchError.notFound("the window is closed (id \(id))") }
+                return (SCContentFilter(desktopIndependentWindow: window), nil)
+            }
+        }
+
+        func configure(_ cfg: SCStreamConfiguration, part: CGRect?) {
+            if let part { cfg.sourceRect = part }
+            guard case .window = self else { return }
+            cfg.ignoreShadowsSingleWindow = true   // only the window, edge to edge
+            cfg.scalesToFit = true                 // resized during the take: it keeps filling the picture
+        }
+    }
+
+    public let target: Target
     public let width: Int
     public let height: Int
     public let fps: Int32
@@ -63,31 +93,28 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @u
 
     /// Whether frames are 10-bit. Asked for at init; false on Intel, and after `start` if the stream would only start in 8-bit.
     public private(set) var tenBit: Bool
-    public init(displayID: CGDirectDisplayID, width: Int, height: Int, fps: Int32 = 60, ntsc: Bool = false, tenBit: Bool = true) {
-        self.displayID = displayID; self.width = width; self.height = height; self.fps = fps; self.tenBit = tenBit && Self.canKeepUpInTenBit
+    public init(_ target: Target, width: Int, height: Int, fps: Int32 = 60, ntsc: Bool = false, tenBit: Bool = true) {
+        self.target = target; self.width = width; self.height = height; self.fps = fps; self.tenBit = tenBit && Self.canKeepUpInTenBit
         frameDuration = ntsc ? CMTime(value: 1001, timescale: fps * 1000) : CMTime(value: 1, timescale: fps)
     }
 
     public func start() async throws {
-        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-        guard let display = content.displays.first(where: { $0.displayID == displayID }) else {
-            throw SnatchError.notFound("the display is asleep or disconnected (id \(displayID))")
-        }
-        let filter = SCContentFilter(display: display, excludingWindows: [])
+        let (filter, part) = try await target.filter()
         do {
-            try await start(filter, tenBit: tenBit)
+            try await start(filter, part, tenBit: tenBit)
         } catch where tenBit {
             // "Start stream failed / The stream is nil": the 10-bit format isn't available here. 8-bit is.
-            try await start(filter, tenBit: false)
+            try await start(filter, part, tenBit: false)
             tenBit = false
         }
         _stats.mutate { $0.bitDepth = tenBit ? 10 : 8 }
     }
 
-    private func start(_ filter: SCContentFilter, tenBit: Bool) async throws {
+    private func start(_ filter: SCContentFilter, _ part: CGRect?, tenBit: Bool) async throws {
         let cfg = SCStreamConfiguration()
         cfg.width = width
         cfg.height = height
+        target.configure(cfg, part: part)
         cfg.minimumFrameInterval = CMTime(value: 1, timescale: fps)
         // RGB for 10-bit: ScreenCaptureKit's 10-bit YUV is always encoded with the Rec. 601 matrix, whatever `colorMatrix`
         // says (macOS 27), which turned pure red orange and green dull. The encoder converts it, to the matrix the file names.

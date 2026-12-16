@@ -4,6 +4,7 @@ Every release, newest first. `scripts/release.sh` takes a version's notes from h
 
 ## 0.3.5 — 2026-12-16
 
+- **New: record a single window, or an area of the screen.** Click **+ Area or window**, then click a window or drag over an area. Add as many as you like; each gets its own file. A window can be moved, covered or resized during the take.
 - **Fixed: system audio could be silent or garbled.** It was silent when the sound output also has inputs (an audio interface, Loopback), and sharp with tiny gaps when the output did not run at 48 kHz. Changing the output or its sample rate during a take now works too.
 - **Fixed: recording to an external drive always warned that there were 0 minutes left.**
 - **Fixed: a double click on Record cancelled the take.**

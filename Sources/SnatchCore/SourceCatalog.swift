@@ -4,12 +4,45 @@ import AVFoundation
 import CoreGraphics
 import Foundation
 
-public enum SourceKind: String, Codable, Sendable { case display, camera, microphone, systemAudio }
+public enum SourceKind: String, Codable, Sendable {
+    case display, window, camera, microphone, systemAudio
+    /// Recorded with screen capture, and set up the same way: a display (or an area of one) and a window.
+    public var isScreen: Bool { self == .display || self == .window }
+}
+
+/// A part of a display, in its pixels from the top left corner.
+public struct ScreenArea: Codable, Sendable, Hashable {
+    public var x, y, width, height: Int
+    /// The encoder takes no smaller picture than about this.
+    public static let smallest = 128
+
+    public init(x: Int, y: Int, width: Int, height: Int) { self.x = x; self.y = y; self.width = width; self.height = height }
+
+    /// The same area on a display of this size: even numbers, moved or cut where the display has become smaller.
+    public func fitted(to size: (width: Int, height: Int)) -> ScreenArea {
+        let w = max(min(width, size.width), min(Self.smallest, size.width)) & ~1
+        let h = max(min(height, size.height), min(Self.smallest, size.height)) & ~1
+        return ScreenArea(x: max(0, min(x, size.width - w)), y: max(0, min(y, size.height - h)), width: w, height: h)
+    }
+
+    /// "1920×1080 at 100, 200"
+    public var label: String { "\(width)×\(height) at \(x), \(y)" }
+
+    /// "1920x1080+100+200", for an area of the main display, or "RD280U@1920x1080+100+200".
+    public static func parse(_ s: String) throws -> (display: String?, area: ScreenArea) {
+        guard let m = try? #/(?:(.*)@)?(\d{1,5})[x×](\d{1,5})\+(\d{1,5})\+(\d{1,5})/#.wholeMatch(in: s.trimmingCharacters(in: .whitespaces)),
+              let w = Int(m.2), let h = Int(m.3), let x = Int(m.4), let y = Int(m.5) else {
+            throw SnatchError.capture("area: WIDTHxHEIGHT+X+Y in pixels, or DISPLAY@WIDTHxHEIGHT+X+Y; got \"\(s)\"")
+        }
+        guard w >= smallest, h >= smallest else { throw SnatchError.capture("area: at least \(smallest)×\(smallest) pixels; got \(w)×\(h)") }
+        return (m.1.map { $0.trimmingCharacters(in: .whitespaces) }.flatMap { $0.isEmpty ? nil : $0 }, ScreenArea(x: x, y: y, width: w, height: h))
+    }
+}
 
 /// A capturable device plus the identifiers used to find it again when its USB location or display ID changes.
 public struct SourceInfo: Codable, Sendable {
     public var kind: SourceKind
-    /// Session-local ID: CGDirectDisplayID for displays, AVCaptureDevice.uniqueID otherwise.
+    /// Session-local ID: CGDirectDisplayID for displays, CGWindowID for windows, AVCaptureDevice.uniqueID otherwise.
     public var id: String
     public var name: String
     public var detail: String
@@ -32,9 +65,65 @@ public struct DeviceFingerprint: Codable, Sendable, Hashable {
 public enum MatchTier: String, Codable, Sendable { case exact, vendorModel, name, fuzzyName }
 
 public enum SourceCatalog {
-    public static func all() -> [SourceInfo] {
+    /// Everything that can be recorded now. With the open windows, whose titles say what someone is doing.
+    public static func all() -> [SourceInfo] { devices() + windows() }
+
+    /// The hardware (and system audio).
+    public static func devices() -> [SourceInfo] {
         displays() + cameras() + microphones() + [systemAudio()]
     }
+
+    /// Windows of apps, front to back. Those on other Spaces and minimised ones too, if they have a title. (Titles need the
+    /// Screen Recording permission.)
+    public static func windows() -> [SourceInfo] { openWindows().map(\.source) }
+
+    /// The ones showing now, front to back, and where: in points from the top left of the main display.
+    public static func windowsOnScreen() -> [(source: SourceInfo, bounds: CGRect, pid: pid_t)] {
+        openWindows(.optionOnScreenOnly)
+    }
+
+    private static func openWindows(_ which: CGWindowListOption = .optionAll) -> [(source: SourceInfo, bounds: CGRect, pid: pid_t)] {
+        guard let list = CGWindowListCopyWindowInfo([which, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return [] }
+        let apps = Dictionary(NSWorkspace.shared.runningApplications.map { ($0.processIdentifier, $0) }, uniquingKeysWith: { a, _ in a })
+        return list.compactMap { w in
+            guard w[kCGWindowLayer as String] as? Int == 0, (w[kCGWindowAlpha as String] as? Double ?? 1) > 0,
+                  let number = w[kCGWindowNumber as String] as? UInt32, let pid = w[kCGWindowOwnerPID as String] as? pid_t,
+                  let app = apps[pid], app.activationPolicy != .prohibited, let bounds = bounds(of: w), bounds.width >= 100, bounds.height >= 80 else { return nil }
+            let title = (w[kCGWindowName as String] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !title.isEmpty || w[kCGWindowIsOnscreen as String] as? Bool == true else { return nil }
+            let owner = app.localizedName ?? w[kCGWindowOwnerName as String] as? String ?? "App", bundle = app.bundleIdentifier ?? owner
+            let name = title.isEmpty || title == owner ? owner : "\(owner) — \(title)", k = scale(at: CGPoint(x: bounds.midX, y: bounds.midY))
+            let source = SourceInfo(kind: .window, id: String(number), name: name, detail: "\(Int(bounds.width * k))×\(Int(bounds.height * k))",
+                              // Numbers are used again after a restart: only with its app does one mean the same window.
+                              fingerprint: DeviceFingerprint(exactID: "\(bundle)|\(number)", vendorModel: bundle, name: name))
+            return (source, bounds, pid)
+        }
+    }
+
+    private static func bounds(of window: [String: Any]) -> CGRect? {
+        (window[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) }
+    }
+
+    /// Where a window is now, in points from the top left of the main display. nil when it is gone or not showing.
+    public static func windowBounds(_ id: CGWindowID) -> CGRect? {
+        guard let w = (CGWindowListCopyWindowInfo(.optionIncludingWindow, id) as? [[String: Any]])?.first, w[kCGWindowIsOnscreen as String] as? Bool == true else { return nil }
+        return bounds(of: w)
+    }
+
+    /// Pixels per point of the display at this point.
+    static func scale(at p: CGPoint) -> Double {
+        var id = CGMainDisplayID(), n: UInt32 = 0
+        if CGGetDisplaysWithPoint(p, 1, &id, &n) != .success || n == 0 { id = CGMainDisplayID() }
+        return pixelsPerPoint(id)
+    }
+
+    public static func pixelsPerPoint(_ id: CGDirectDisplayID) -> Double {
+        guard let mode = CGDisplayCopyDisplayMode(id), mode.width > 0 else { return 1 }
+        return Double(mode.pixelWidth) / Double(mode.width)
+    }
+
+    /// The name of the app a window belongs to.
+    public static func appName(_ window: SourceInfo) -> String { window.name.components(separatedBy: " — ").first ?? window.name }
 
     public static func displays() -> [SourceInfo] {
         var count: UInt32 = 0
@@ -151,6 +240,13 @@ public enum DeviceMatcher {
             return hits.first.map { ($0, tier, hits.count > 1) }
         }
         if let id = fp.exactID, let r = pick(.exact, { $0.fingerprint.exactID == id }) { return r }
+        if candidates.first?.kind == .window {
+            // Opened again: the same app's window with the same title, or its only one. Never a guess among several, or
+            // another app's: it would record something nobody chose.
+            guard let app = fp.vendorModel else { return nil }
+            if let r = pick(.vendorModel, { $0.fingerprint.vendorModel == app && $0.name == fp.name }) { return r }
+            return pick(.fuzzyName, { $0.fingerprint.vendorModel == app }).flatMap { $0.2 ? nil : $0 }
+        }
         if let vm = fp.vendorModel, !vm.isEmpty, let r = pick(.vendorModel, { $0.fingerprint.vendorModel == vm && $0.fingerprint.name == fp.name }) { return r }
         if let r = pick(.name, { $0.name == fp.name }) { return r }
         let n = normalize(fp.name)

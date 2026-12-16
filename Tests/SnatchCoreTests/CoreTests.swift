@@ -2000,6 +2000,69 @@ struct LanguageSpy: TranscriptionProvider {
     #expect(!why(camera: nil).contains("camera"))
 }
 
+private func window(_ id: String, _ app: String, _ title: String, _ size: String = "1280×800") -> SourceInfo {
+    let name = "\(app) — \(title)"
+    return SourceInfo(kind: .window, id: id, name: name, detail: size, fingerprint: DeviceFingerprint(exactID: "com.\(app)|\(id)", vendorModel: "com.\(app)", name: name))
+}
+private func screen(_ id: String, _ name: String, _ detail: String) -> SourceInfo {
+    SourceInfo(kind: .display, id: id, name: name, detail: detail, fingerprint: DeviceFingerprint(exactID: "uuid-\(id)", vendorModel: "model", name: name))
+}
+
+@Test func areasShareOneDisplay() throws {
+    let catalog = [screen("1", "BenQ", "3840×2560 @ 60 Hz · main"), screen("2", "Studio", "5120×2880 @ 60 Hz")]
+    var s = Scene()
+    try s.apply(["display": "BenQ", "area": "1920x1080+0+0, studio@1281x721+10+20"], catalog: catalog)
+    #expect(s.outputs.map(\.name) == ["SCREEN", "AREA", "AREA 2"])
+    #expect(s.outputs[2].area == ScreenArea(x: 10, y: 20, width: 1280, height: 720))   // even, for the encoder
+    // Both the whole display and its area are recorded, and an area is not taken for the display.
+    let (config, _) = try s.makeConfig(folder: tempDir(), catalog: catalog, strict: true)
+    #expect(config.videos.map(\.source.id) == ["1", "1", "2"] && config.videos.map { $0.area == nil } == [true, false, false])
+    // Settings of an area that stays are kept, and the display is left alone.
+    s[s.outputs[1].key]?.bitrate = 12_000_000
+    try s.apply(["area": ["1920x1080+0+0", "640x480+100+100"]], catalog: catalog)
+    #expect(s.outputs.map(\.name) == ["SCREEN", "AREA", "AREA 2"] && s.outputs[1].bitrate == 12_000_000)
+    // Saved and read again; a scene without areas looks as it did.
+    let back = try JSONDecoder().decode(Scene.self, from: s.fingerprint)
+    #expect(back.outputs == s.outputs)
+    try s.apply(["area": "none"], catalog: catalog)
+    #expect(s.outputs.map(\.name) == ["SCREEN"] && !String(decoding: s.fingerprint, as: UTF8.self).contains("area"))
+    for bad in ["1920x1080", "100x100+0+0", "3000x2000+2000+0", "nope@1920x1080+0+0", "99999999x2+0+0"] {
+        #expect(throws: SnatchError.self) { try s.apply(["area": bad], catalog: catalog) }
+    }
+    // One of two displays of the same model is away: its area isn't recorded from the other one, which is in use.
+    var two = Scene()
+    two.add(screen("1", "BenQ", "3840×2560")); two.add(screen("3", "BenQ", "3840×2560"), area: ScreenArea(x: 0, y: 0, width: 640, height: 480))
+    #expect(two.resolve(catalog: [catalog[0]]).count == 1)
+}
+
+@Test func anAreaFitsASmallerDisplay() {
+    let a = ScreenArea(x: 3000, y: 100, width: 800, height: 601)
+    #expect(a.fitted(to: (3840, 2160)) == ScreenArea(x: 3000, y: 100, width: 800, height: 600))
+    #expect(a.fitted(to: (1920, 1080)) == ScreenArea(x: 1120, y: 100, width: 800, height: 600))
+    #expect(a.fitted(to: (640, 480)) == ScreenArea(x: 0, y: 0, width: 640, height: 480))
+}
+
+/// A window is found again by its app and title. Never by a guess: it would record something nobody chose.
+@Test func windowsAreFoundAgain() throws {
+    let a = window("10", "Safari", "Docs, part 2"), b = window("11", "Safari", "Bank")
+    var s = Scene()
+    try s.apply(["window": "Docs, part 2"], catalog: [a, b])   // a comma in the title
+    let key = try #require(s.outputs.first).key
+    #expect(s.outputs.map(\.name) == ["SAFARI"] && s.outputs[0].tenBit)
+    func found(_ c: [SourceInfo]) -> String? { s.resolve(catalog: c)[key]?.source.id }
+    #expect(found([b, window("10", "Safari", "Another page")]) == "10")   // the same window, another title
+    #expect(found([b, window("20", "Safari", "Docs, part 2")]) == "20")   // opened again
+    #expect(found([window("21", "Safari", "Start")]) == "21")             // the app's only window
+    #expect(found([b, window("21", "Safari", "Start")]) == nil)           // one of several: no guess
+    #expect(found([window("10", "Mail", "Docs, part 2")]) == nil)         // another app, the same number and title
+    // Two windows of an app go to two files, and a resize needs the capture opened again.
+    try s.apply(["window": ["Docs", "Bank"]], catalog: [a, b])
+    #expect(s.outputs.map(\.name) == ["SAFARI", "SAFARI 2"])
+    let before = try s.makeConfig(folder: tempDir(), catalog: [a, b]).0.sourceKey
+    #expect(try s.makeConfig(folder: tempDir(), catalog: [window("10", "Safari", "Docs, part 2", "900×601"), b]).0.sourceKey != before)
+    #expect(Scene.encodedSize(native: (901, 601), maxLongEdge: 3840) == (900, 600))
+}
+
 @Test func takeProblemsAreReportedByKind() {
     let kind = TelemetryConfig.kind(problem:)
     #expect(kind("at 0:00: Disk: only 0 minutes of recording left") == "only # minutes of recording left")

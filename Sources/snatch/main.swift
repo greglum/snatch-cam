@@ -8,7 +8,7 @@ setvbuf(stdout, nil, _IOLBF, 0)
 let usage = """
 snatch — multi-source recorder
 
-  snatch sources [--json]                      list displays, cameras, mics
+  snatch sources [--json]                      list displays, cameras, mics, open windows
   snatch permissions [--request]
 
   snatch project new NAME [--folder PATH]      create and switch to a project
@@ -64,6 +64,9 @@ EXIT STATUS
 SOURCE/ENCODING OPTIONS
   --display NAME|none  --camera NAME|none  --mic NAME|none  --system | --no-system
       (NAME can be a comma-separated list to record several: --display "RD280U,RD320UA")
+  --area WIDTHxHEIGHT+X+Y|none              part of the main display, in pixels; DISPLAY@WIDTHxHEIGHT+X+Y for another;
+                                            several with commas, each to its own file
+  --window APP-OR-TITLE|none                one window, also when others cover it (names: snatch sources)
   --audio-in "VIDEO=AUDIO,AUDIO"            audio embedded in a movie, e.g. --audio-in "SCREEN=MIC"
                                             (repeatable; "SCREEN=" for a silent movie; default: all audio)
   --screen-fps 30  --screen-size WxH|native|auto  --screen-long-edge 2560  --screen-mbps 60  --screen-8bit|--screen-10bit
@@ -90,7 +93,7 @@ case "sources":
     allow("sources", flags: ["--json"])
     let all = SourceCatalog.all()
     if flag("--json") { printJSON(all) } else {
-        for kind in [SourceKind.display, .camera, .microphone, .systemAudio] {
+        for kind in [SourceKind.display, .camera, .microphone, .systemAudio, .window] {
             print("\(kind.rawValue)s:")
             for s in all where s.kind == kind { print("  \(s.name)  [\(s.id)]  \(s.detail)") }
         }

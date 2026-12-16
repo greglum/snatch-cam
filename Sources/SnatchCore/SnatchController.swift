@@ -146,7 +146,7 @@ public final class SnatchController: @unchecked Sendable {
         let scene = override ?? project.scene
         guard !scene.isEmpty else { throw SnatchError.capture("the scene has no sources; set some first") }
         // A sleeping display is missing from the display list: wake displays before matching sources.
-        if !scene.outputs(.display).isEmpty { await PowerAssertion.wakeDisplays() }
+        if !scene.screens.isEmpty { await PowerAssertion.wakeDisplays() }
         let (number, folder) = try library.newTakeFolder(in: project)
         do {
             let (config, resolutions) = try scene.makeConfig(folder: folder)
@@ -318,20 +318,21 @@ public final class SnatchController: @unchecked Sendable {
         let resolved = scene.resolve(catalog: catalog)
         let lower = which.lowercased()
         let output = scene.videos.first { $0.name.lowercased() == lower }
-            ?? (["screen", "display"].contains(lower) ? scene.outputs(.display).first : nil)
+            ?? (["screen", "display"].contains(lower) ? scene.screens.first : nil)
             ?? (lower == "camera" ? scene.outputs(.camera).first : nil)
         var source = output.flatMap { resolved[$0.key]?.source }
-        if source == nil { source = DeviceMatcher.find(which, kind: .display, in: catalog) ?? DeviceMatcher.find(which, kind: .camera, in: catalog) }
-        guard let source else { throw SnatchError.notFound("no display or camera matches \"\(which)\"") }
+        if source == nil { source = DeviceMatcher.find(which, kind: .display, in: catalog) ?? DeviceMatcher.find(which, kind: .camera, in: catalog)
+            ?? DeviceMatcher.find(which, kind: .window, in: catalog) }
+        guard let source else { throw SnatchError.notFound("no display, camera or window matches \"\(which)\"") }
         // The live capture's frame when this source is being monitored or recorded (no second camera open), whether
         // it was asked for by output name or by device name.
         if let live = liveSession, let name = output?.name ?? live.outputName(forSourceID: source.id), let pb = live.latestFrame(name) {
             return try Preview.jpeg(pixelBuffer: pb, maxSide: maxSide)
         }
         switch source.kind {
-        case .display:
-            guard let id = CGDirectDisplayID(source.id) else { throw SnatchError.notFound("display id") }
-            return try await Preview.display(id, maxSide: maxSide)
+        case .display, .window:
+            guard let id = UInt32(source.id) else { throw SnatchError.notFound("\(source.kind.rawValue) id") }
+            return try await Preview.screen(source.kind == .window ? .window(id) : .display(id, area: output?.area), maxSide: maxSide)
         case .camera:
             return try await Preview.camera(uniqueID: source.id, maxSide: maxSide)
         default: throw SnatchError.capture("\(source.name) has no picture")

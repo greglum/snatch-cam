@@ -1,6 +1,6 @@
 import Foundation
 
-/// One thing a scene records: a display, camera, microphone or system audio, written to its own file.
+/// One thing a scene records: a display (or an area of it), window, camera, microphone or system audio, written to its own file.
 /// Video outputs list which audio outputs are embedded in their movie (`audio`), so each movie plays in sync on its own.
 public struct SceneOutput: Codable, Sendable, Identifiable, Equatable {
     /// Stable identity within the scene (survives renames; audio links use it).
@@ -8,10 +8,12 @@ public struct SceneOutput: Codable, Sendable, Identifiable, Equatable {
     public var source: SourceInfo
     /// File name without extension, unique within the scene.
     public var name: String
-    // Video settings (displays and cameras).
+    /// Displays: the part that is recorded; nil = all of it. One display can be in a scene many times with different areas.
+    public var area: ScreenArea?
+    // Video settings (displays, windows and cameras).
     public var codec: VideoCodec = .hevc
     public var bitrate: Int
-    // Display-only settings.
+    // Display and window settings.
     public var fps: Int32 = 30
     /// Exact output size [w, h]; nil = native scaled to `maxLongEdge`.
     public var size: [Int]?
@@ -21,23 +23,28 @@ public struct SceneOutput: Codable, Sendable, Identifiable, Equatable {
     public var audio: [String] = []
 
     public var kind: SourceKind { source.kind }
-    public var isVideo: Bool { kind == .display || kind == .camera }
+    public var isVideo: Bool { kind.isScreen || kind == .camera }
     public var isAudio: Bool { !isVideo }
     public var id: String { key }
 
-    public init(source: SourceInfo, name: String) {
+    /// What its source sends, in pixels, as far as that is known from its description.
+    public var nativeSize: (Int, Int)? { area.map { ($0.width, $0.height) } ?? Scene.nativeSize(source.detail) }
+
+    public init(source: SourceInfo, name: String, area: ScreenArea? = nil) {
         key = String(UUID().uuidString.prefix(8)).lowercased()
         self.source = source
         self.name = name
         bitrate = source.kind == .camera ? 45_000_000 : 60_000_000
-        tenBit = source.kind == .display
+        tenBit = source.kind.isScreen
+        self.area = area
     }
 
-    private enum K: String, CodingKey { case key, source, name, codec, bitrate, fps, size, maxLongEdge, tenBit, audio }
+    private enum K: String, CodingKey { case key, source, area, name, codec, bitrate, fps, size, maxLongEdge, tenBit, audio }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: K.self)
         source = try c.decode(SourceInfo.self, forKey: .source)
+        area = try c.decodeIfPresent(ScreenArea.self, forKey: .area)
         name = try c.decode(String.self, forKey: .name)
         key = try c.decodeIfPresent(String.self, forKey: .key) ?? String(UUID().uuidString.prefix(8)).lowercased()
         codec = try c.decodeIfPresent(VideoCodec.self, forKey: .codec) ?? .hevc
@@ -45,7 +52,7 @@ public struct SceneOutput: Codable, Sendable, Identifiable, Equatable {
         fps = try c.decodeIfPresent(Int32.self, forKey: .fps) ?? 30
         size = try c.decodeIfPresent([Int].self, forKey: .size)
         maxLongEdge = c.contains(.maxLongEdge) ? try c.decodeIfPresent(Int.self, forKey: .maxLongEdge) : 3840
-        tenBit = try c.decodeIfPresent(Bool.self, forKey: .tenBit) ?? (source.kind == .display)
+        tenBit = try c.decodeIfPresent(Bool.self, forKey: .tenBit) ?? source.kind.isScreen
         audio = try c.decodeIfPresent([String].self, forKey: .audio) ?? []
     }
 
@@ -53,13 +60,14 @@ public struct SceneOutput: Codable, Sendable, Identifiable, Equatable {
         var c = encoder.container(keyedBy: K.self)
         try c.encode(key, forKey: .key)
         try c.encode(source, forKey: .source)
+        try c.encodeIfPresent(area, forKey: .area)
         try c.encode(name, forKey: .name)
         if isVideo {
             try c.encode(codec, forKey: .codec)
             try c.encode(bitrate, forKey: .bitrate)
             try c.encode(audio, forKey: .audio)
         }
-        if kind == .display {
+        if kind.isScreen {
             try c.encode(fps, forKey: .fps)
             try c.encodeIfPresent(size, forKey: .size)
             try c.encode(maxLongEdge, forKey: .maxLongEdge)  // null = native, kept explicit
@@ -122,6 +130,8 @@ public struct Scene: Codable, Sendable {
     public var videos: [SceneOutput] { outputs.filter(\.isVideo) }
     public var audios: [SceneOutput] { outputs.filter(\.isAudio) }
     public func outputs(_ kind: SourceKind) -> [SceneOutput] { outputs.filter { $0.kind == kind } }
+    /// Displays, areas and windows.
+    public var screens: [SceneOutput] { outputs.filter(\.kind.isScreen) }
     public subscript(key: String) -> SceneOutput? {
         get { outputs.first { $0.key == key } }
         set {
@@ -136,6 +146,7 @@ public struct Scene: Codable, Sendable {
     static func baseName(_ kind: SourceKind, index: Int) -> String {
         switch kind {
         case .display: index == 0 ? "SCREEN" : "SCREEN \(index + 1)"
+        case .window: "WINDOW"   // only without an app's name
         case .camera: index == 0 ? "TALKING HEAD" : "CAMERA \(index + 1)"
         case .microphone: index == 0 ? "MIC" : "MIC \(index + 1)"
         case .systemAudio: "SYSTEM"
@@ -154,16 +165,19 @@ public struct Scene: Codable, Sendable {
     /// Adds a source with default settings. New audio goes into every movie; a new movie gets every audio track.
     /// A display that would push the hardware encoder past what it keeps up with starts at 2560 instead of 3840.
     @discardableResult
-    public mutating func add(_ source: SourceInfo) -> SceneOutput {
+    public mutating func add(_ source: SourceInfo, area: ScreenArea? = nil) -> SceneOutput {
         if source.kind == .systemAudio, let existing = outputs(.systemAudio).first { return existing }
-        var o = SceneOutput(source: source, name: uniqueName(Self.baseName(source.kind, index: outputs(source.kind).count)))
+        let name = if area != nil { "AREA" }
+            else if source.kind == .window, let app = Self.fileName(SourceCatalog.appName(source)) { app.uppercased() }
+            else { Self.baseName(source.kind, index: outputs.count { $0.kind == source.kind && $0.area == nil }) }
+        var o = SceneOutput(source: source, name: uniqueName(name), area: area)
         if o.isVideo {
             o.audio = audios.map(\.key)
         } else {
             for i in outputs.indices where outputs[i].isVideo { outputs[i].audio.append(o.key) }
         }
         outputs.append(o)
-        if o.kind == .display, encoderLoad > 1, (o.maxLongEdge ?? .max) > 2560 {
+        if o.kind.isScreen, encoderLoad > 1, (o.maxLongEdge ?? .max) > 2560 {
             self[o.key]?.maxLongEdge = 2560
             o.maxLongEdge = 2560
         }
@@ -177,13 +191,19 @@ public struct Scene: Codable, Sendable {
     /// (≈793 M/s) fell behind within seconds. ProRes runs on separate engines and isn't counted.
     public static let encoderBudget = 700_000_000.0
 
-    /// The size a display output will be encoded at, from the device's native size.
+    /// The size a screen output will be encoded at, from the source's own size.
     public static func encodedSize(_ o: SceneOutput, native: (Int, Int)) -> (Int, Int) {
         if let s = o.size, s.count == 2 { return (s[0], s[1]) }
         let (w, h) = native
-        guard let edge = o.maxLongEdge, max(w, h) > edge else { return native }
+        return encodedSize(native: (w, h), maxLongEdge: o.maxLongEdge)
+    }
+
+    /// Even numbers, as HEVC 4:2:0 needs. (A window can be any size.)
+    static func encodedSize(native: (Int, Int), maxLongEdge: Int?) -> (Int, Int) {
+        let (w, h) = native
+        guard let edge = maxLongEdge, max(w, h) > edge else { return (max(2, w & ~1), max(2, h & ~1)) }
         let k = Double(edge) / Double(max(w, h))
-        return (Int(Double(w) * k), Int(Double(h) * k))
+        return (max(2, Int((Double(w) * k / 2).rounded()) * 2), max(2, Int((Double(h) * k / 2).rounded()) * 2))
     }
 
     static func nativeSize(_ detail: String) -> (Int, Int)? {
@@ -195,8 +215,8 @@ public struct Scene: Codable, Sendable {
     public var encoderLoad: Double {
         var px = 0.0
         for o in videos where !o.isProRes {
-            guard let native = Self.nativeSize(o.source.detail) else { continue }
-            if o.kind == .display {
+            guard let native = o.nativeSize else { continue }
+            if o.kind.isScreen {
                 let (w, h) = Self.encodedSize(o, native: native)
                 px += Double(w * h) * Double(o.fps)
             } else {
@@ -235,9 +255,9 @@ public struct Scene: Codable, Sendable {
 
     static func videoBytesPerSecond(_ o: SceneOutput) -> Double {
         guard o.isProRes else { return Double(o.bitrate) / 8 }
-        let native = nativeSize(o.source.detail) ?? (1920, 1080)
-        let (w, h) = o.kind == .display ? encodedSize(o, native: native) : native
-        let fps = o.kind == .display ? Double(o.fps) : 30
+        let native = o.nativeSize ?? (1920, 1080)
+        let (w, h) = o.kind.isScreen ? encodedSize(o, native: native) : native
+        let fps = o.kind.isScreen ? Double(o.fps) : 30
         // Apple's ProRes white paper: 1920×1080 @ 29.97 is 45 Mb/s (Proxy) and 102 Mb/s (LT).
         let bitsPerPixel = (o.codec == .proresProxy ? 45e6 : 102e6) / (1920 * 1080 * 29.97)
         return Double(w * h) * fps * bitsPerPixel / 8
@@ -269,9 +289,13 @@ public struct Scene: Codable, Sendable {
         return s
     }
 
-    public mutating func rename(_ key: String, to wanted: String) {
+    static func fileName(_ wanted: String) -> String? {
         let clean = wanted.replacingOccurrences(of: "/", with: "-").trimmingCharacters(in: .whitespaces)
-        guard !clean.isEmpty else { return }
+        return clean.isEmpty ? nil : clean
+    }
+
+    public mutating func rename(_ key: String, to wanted: String) {
+        guard let clean = Self.fileName(wanted) else { return }
         let name = uniqueName(clean, excluding: key)
         self[key]?.name = name
     }
@@ -345,9 +369,10 @@ public struct Scene: Codable, Sendable {
 
     /// Source values are device names (as `snatch sources` shows them), a list of names (or one string separated by
     /// commas) to record several, or "none". Settings keys apply to every output of that kind; `*_name` renames
-    /// the first. `audio_in_video` maps a video output name to the audio output names embedded in it ("none" for
+    /// the first. `area` takes areas of displays (see `ScreenArea.parse`), `window` open windows by app or title; the
+    /// screen_* settings are theirs too. `audio_in_video` maps a video output name to the audio output names embedded in it ("none" for
     /// silent). Unknown keys throw, so typos never pass silently.
-    public static let optionKeys = ["display", "camera", "mic", "system_audio", "screen_fps", "screen_size", "screen_mbps",
+    public static let optionKeys = ["display", "area", "window", "camera", "mic", "system_audio", "screen_fps", "screen_size", "screen_mbps",
                                     "screen_bit_depth", "screen_codec", "camera_codec", "camera_mbps", "screen_name",
                                     "camera_name", "mic_name", "audio_in_video", "screen_long_edge"]
 
@@ -360,16 +385,39 @@ public struct Scene: Codable, Sendable {
         }
         func setSources(_ key: String, _ kind: SourceKind) throws {
             guard let qs = names(o[key]) else { return }
-            let wanted: [SourceInfo] = try qs.filter { $0 != "none" && !$0.isEmpty }.map { q in
+            // A window's title can have commas in it: the whole text first.
+            let whole = (o[key] as? String).flatMap { kind == .window ? DeviceMatcher.find($0, kind: kind, in: catalog) : nil }
+            let wanted: [SourceInfo] = try whole.map { [$0] } ?? qs.filter { $0 != "none" && !$0.isEmpty }.map { q in
                 guard let s = DeviceMatcher.find(q, kind: kind, in: catalog) else { throw SnatchError.notFound("no \(kind.rawValue) matches \"\(q)\"") }
                 return s
             }
+            func complete(_ kind: SourceKind) -> [SceneOutput] { outputs(kind).filter { $0.area == nil } }
             // Keep outputs (and their settings) for devices still wanted; add the new ones in the order given.
             let current = resolve(catalog: catalog)
-            for out in outputs(kind) where !wanted.contains(where: { $0.id == current[out.key]?.source.id }) { remove(out.key) }
-            for s in wanted where !outputs(kind).contains(where: { current[$0.key]?.source.id == s.id }) { add(s) }
+            for out in complete(kind) where !wanted.contains(where: { $0.id == current[out.key]?.source.id }) { remove(out.key) }
+            for s in wanted where !complete(kind).contains(where: { current[$0.key]?.source.id == s.id }) { add(s) }
+        }
+        func setAreas() throws {
+            guard let qs = names(o["area"]) else { return }
+            let displays = catalog.filter { $0.kind == .display }
+            let wanted: [(SourceInfo, ScreenArea)] = try qs.filter { $0 != "none" && !$0.isEmpty }.map { q in
+                let (name, area) = try ScreenArea.parse(q)
+                guard let d = name.map({ DeviceMatcher.find($0, kind: .display, in: displays) }) ?? displays.first(where: { $0.detail.hasSuffix("main") }) ?? displays.first else {
+                    throw SnatchError.notFound("no display matches \"\(name ?? "main")\"")
+                }
+                if let (w, h) = Self.nativeSize(d.detail) {
+                    guard area.x + area.width <= w, area.y + area.height <= h else { throw SnatchError.capture("area \(q) is not inside \(d.name) (\(w)×\(h))") }
+                    return (d, area.fitted(to: (w, h)))
+                }
+                return (d, area)
+            }
+            let current = resolve(catalog: catalog)
+            for out in outputs where out.area != nil && !wanted.contains(where: { $0.0.id == current[out.key]?.source.id && $0.1 == out.area }) { remove(out.key) }
+            for (d, a) in wanted where !outputs.contains(where: { $0.area == a && (current[$0.key]?.source ?? $0.source).id == d.id }) { add(d, area: a) }
         }
         try setSources("display", .display)
+        try setAreas()
+        try setSources("window", .window)
         try setSources("camera", .camera)
         try setSources("mic", .microphone)
         if let v = o["system_audio"] as? Bool {
@@ -378,7 +426,7 @@ public struct Scene: Codable, Sendable {
         // Ranges are what a capture can plausibly use; a value outside fails here, not as an obscure error at record time.
         func int(_ key: String, _ range: ClosedRange<Int>) throws -> Int? { try Arg.int(o[key], key, range) }
         func each(_ kind: SourceKind, _ f: (inout SceneOutput) -> Void) {
-            for i in outputs.indices where outputs[i].kind == kind { f(&outputs[i]) }
+            for i in outputs.indices where kind == .display ? outputs[i].kind.isScreen : outputs[i].kind == kind { f(&outputs[i]) }
         }
         if let v = try int("screen_fps", 1...240) { each(.display) { $0.fps = Int32(v) } }
         if let v = o["screen_size"] as? String {
@@ -409,7 +457,7 @@ public struct Scene: Codable, Sendable {
             each(kind) { $0.codec = c }
         }
         for (key, kind) in [("screen_name", SourceKind.display), ("camera_name", .camera), ("mic_name", .microphone)] {
-            if let v = o[key] as? String, let first = outputs(kind).first { rename(first.key, to: v) }
+            if let v = o[key] as? String, let first = kind == .display ? screens.first : outputs(kind).first { rename(first.key, to: v) }
         }
         if let map = o["audio_in_video"] as? [String: Any] {
             for (videoName, value) in map {
@@ -442,17 +490,22 @@ public struct Scene: Codable, Sendable {
     public typealias Match = (source: SourceInfo, tier: MatchTier, ambiguous: Bool)
 
     /// Finds each output's device among those connected. Two outputs never claim the same device: exact matches
-    /// are settled first, then the rest by model and name among what is left.
+    /// are settled first, then the rest by model and name among what is left. Areas are of one display: they share it with
+    /// each other and with an output of the whole.
     public func resolve(catalog: [SourceInfo] = SourceCatalog.all()) -> [String: Match] {
         var out: [String: Match] = [:]
-        var claimed = Set<String>()
+        var claimed: [String: (by: DeviceFingerprint, whole: Bool)] = [:]
         for exactPass in [true, false] {
             for o in outputs where out[o.key] == nil {
                 if o.kind == .systemAudio { out[o.key] = (SourceCatalog.systemAudio(), .exact, false); continue }
-                let pool = catalog.filter { $0.kind == o.kind && !claimed.contains($0.id) }
+                let pool = catalog.filter { s in
+                    guard s.kind == o.kind else { return false }
+                    guard let c = claimed[s.id] else { return true }
+                    return c.by == o.source.fingerprint && !(c.whole && o.area == nil)
+                }
                 guard let m = DeviceMatcher.match(o.source.fingerprint, in: pool), !exactPass || m.tier == .exact else { continue }
                 out[o.key] = m
-                claimed.insert(m.source.id)
+                claimed[m.source.id] = (o.source.fingerprint, o.area == nil || claimed[m.source.id]?.whole == true)
             }
         }
         return out
@@ -477,6 +530,7 @@ public struct Scene: Codable, Sendable {
                 var v = TakeConfig.Video(name: o.name, source: m.source)
                 v.codec = o.codec; v.bitrate = o.bitrate
                 v.fps = o.fps; v.maxLongEdge = o.maxLongEdge; v.tenBit = o.tenBit
+                v.area = o.area
                 if let s = o.size, s.count == 2 { v.size = (s[0], s[1]) }
                 v.audio = o.audio.filter { found[$0] != nil }.compactMap { self[$0]?.name }
                 cfg.videos.append(v)

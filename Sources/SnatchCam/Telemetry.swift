@@ -132,7 +132,7 @@ enum Telemetry {
     /// Off the main thread: listing devices takes a moment.
     private static func refreshNames() {
         DispatchQueue.global(qos: .utility).async {
-            learnNames(SourceCatalog.all())
+            learnNames(SourceCatalog.devices())
             if let host = Host.current().localizedName { names.mutate { $0[host] = "[computer]" } }
         }
     }

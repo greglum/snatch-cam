@@ -239,7 +239,7 @@ public final class MCPServer: @unchecked Sendable {
     private static let takeProp: [String: Any] = ["type": "integer", "description": "Take number within the project (e.g. 7 for take 007)."]
 
     private func makeTools() -> [Tool] { [
-        Tool(name: "list_sources", description: "Lists connected displays, cameras, microphones and system audio, with the names to use in update_scene.",
+        Tool(name: "list_sources", description: "Lists connected displays, cameras, microphones, system audio and the open windows, with the names to use in update_scene.",
              properties: [:]) { _ in SourceCatalog.all() },
 
         Tool(name: "list_projects", description: "Lists projects (most recently used first) with their scenes and take counts.",
@@ -282,26 +282,28 @@ public final class MCPServer: @unchecked Sendable {
 
         Tool(name: "update_scene",
              description: """
-                Changes the project's outputs/settings. display, camera and mic each take a device name from list_sources \
+                Changes the project's outputs/settings. display, window, camera and mic each take a device name from list_sources \
                 (substring ok), a list of names to record several (e.g. two displays), or "none"; the list replaces that \
-                kind's devices, keeping settings of devices still listed. Each output is written to its own file, named \
-                SCREEN, SCREEN 2, TALKING HEAD, CAMERA 2, MIC, SYSTEM… (see get_scene). New audio is embedded in every \
+                kind's devices, keeping settings of devices still listed. area records parts of displays instead, each \
+                "WIDTHxHEIGHT+X+Y" in pixels from the top left of the main display, or "DISPLAY@WIDTHxHEIGHT+X+Y"; its list \
+                replaces the areas. The screen_* settings are for displays, areas and windows. Each output is written to its own file, named \
+                SCREEN, SCREEN 2, AREA, the window's app, TALKING HEAD, CAMERA 2, MIC, SYSTEM… (see get_scene). New audio is embedded in every \
                 movie; change that with audio_in_video. Saved with the project; devices are re-found by fingerprint later.
                 """,
              properties: [
                 "project": Self.projectProp,
-                "display": Self.sourcesProp, "camera": Self.sourcesProp, "mic": Self.sourcesProp,
+                "display": Self.sourcesProp, "area": Self.sourcesProp, "window": Self.sourcesProp, "camera": Self.sourcesProp, "mic": Self.sourcesProp,
                 "audio_in_video": ["type": "object", "description": "Which audio is embedded (in sync) in each movie: {\"TALKING HEAD\": [\"MIC\", \"SYSTEM\"], \"SCREEN\": []}. Keys are video output names, values audio output names; [] makes a silent movie.",
                                    "additionalProperties": ["type": "array", "items": ["type": "string"]]],
                 "system_audio": ["type": "boolean"],
                 "screen_fps": ["type": "integer", "description": "Default 30."],
                 "screen_size": ["type": "string", "description": "WxH, \"auto\" (≤3840 wide, default) or \"native\"."],
-                "screen_long_edge": ["type": "integer", "description": "Longest side of every display's recording (e.g. 2560); 0 = native."],
+                "screen_long_edge": ["type": "integer", "description": "Longest side of every screen recording (e.g. 2560); 0 = native."],
                 "screen_codec": ["type": "string", "enum": ["hevc", "h264", "proresProxy", "proresLT"]],
                 "screen_mbps": ["type": "integer"], "camera_mbps": ["type": "integer"],
                 "screen_bit_depth": ["type": "integer", "enum": [8, 10]],
                 "camera_codec": ["type": "string", "enum": ["hevc", "h264", "proresProxy", "proresLT"]],
-                "screen_name": ["type": "string", "description": "Renames the first display's output (default SCREEN)."],
+                "screen_name": ["type": "string", "description": "Renames the first display, area or window output."],
                 "camera_name": ["type": "string", "description": "Renames the first camera's output (default TALKING HEAD)."],
                 "mic_name": ["type": "string", "description": "Renames the first mic's output (default MIC)."],
              ]) { [unowned self] a in
