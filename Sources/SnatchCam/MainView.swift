@@ -180,7 +180,7 @@ struct SourceRow: View {
                     .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
-                .disabled(model.recording)
+                .disabled(model.sourcesLocked)
                 .tooltip(armed ? "Disarm \(source.name): stop recording it" : "Arm \(source.name): record it to its own file")
                 .accessibilityLabel("\(armed ? "Disarm" : "Arm") \(source.name)")
 
@@ -304,7 +304,7 @@ struct AudioRoute: View {
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .disabled(model.recording)
+                .disabled(model.sourcesLocked)
                 .tooltip(on ? "\(a.source.name) is embedded in \(video.name).mov, in sync. Click to leave it out."
                          : "\(a.source.name) is not in \(video.name).mov (still recorded to \(a.name).wav). Click to embed it.")
                 .accessibilityLabel("\(SourceRow.shortName(a.source)) in \(video.name)")

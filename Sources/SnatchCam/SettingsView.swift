@@ -32,7 +32,7 @@ struct SettingsView: View {
                                 .lineLimit(1).truncationMode(.middle)
                             Spacer()
                             Button("Change…") {
-                                if let u = AppModel.chooseFolder(prompt: "Use for New Projects", from: projectsFolder) {
+                                AppModel.chooseFolder(prompt: "Use for New Projects", from: projectsFolder) { u in
                                     do { try model.library.setProjectsFolder(u); projectsFolder = u } catch { model.fail(error, "settings") }
                                 }
                             }
