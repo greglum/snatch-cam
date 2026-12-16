@@ -60,31 +60,41 @@ h1 { font-size: clamp(3.25rem, 5.4vw, 5.75rem); line-height: .92; color: transpa
 footer::before { content: ""; display: block; height: 1.1rem; background: var(--stripes); }
 footer .wrap { display: flex; flex-wrap: wrap; gap: .5rem 2rem; padding-block: 1.5rem 2.25rem; } .by { margin-right: auto; font-weight: 700; }
 
-.doc { padding-block: 4rem 5rem; max-width: 46rem; margin: 0; } .doc h1 { font-size: clamp(3rem, 8vw, 5rem); margin-bottom: 1.75rem; }
-.doc h2 { margin: 2.75rem 0 .75rem; font-size: 2rem; color: var(--tape); } .doc p, .doc ul { margin: 0 0 1rem; } .doc ul { padding-left: 1.3rem; } .doc li { margin-bottom: .6rem; max-width: 62ch; }
-.doc time { font: 500 1rem var(--mono); color: var(--dim); margin-left: .75rem; }
 .install .more { grid-column: 2; color: var(--dim); }
 
-/* Docs: the list of pages beside the text, above it on a phone. */
-.docs { display: grid; grid-template-columns: 14rem minmax(0, 1fr); gap: 0 4rem; align-items: start; }
-.toc { position: sticky; top: 0; padding-block: 4.4rem 2rem; text-transform: uppercase; }
-.toc ul { list-style: none; margin: 0; padding: 0 0 0 1rem; border-left: 2px solid var(--line); }
-.toc li { margin: 0 0 .55rem; } .toc a { text-decoration: none; color: var(--dim); } .toc a:hover { color: var(--paint); }
-.toc a[aria-current] { color: var(--tape); font-weight: 700; }
-.docs .doc { max-width: 48rem; }
-.doc h3 { margin: 1.9rem 0 .5rem; font-size: 1.45rem; line-height: 1.1; text-transform: uppercase; }
-.doc ol { margin: 0 0 1rem; padding-left: 1.6rem; } .doc ol li::marker { color: var(--tape); font-weight: 700; }
-.doc .lead { font-size: 1.5rem; margin-bottom: 1.5rem; }
-.doc .note { border-left: 4px solid var(--tape); padding: .2rem 0 .2rem 1rem; color: #cfd1cb; }
-.doc pre { margin: 0 0 1.2rem; padding: 1rem 1.2rem; overflow-x: auto; background: var(--panel); border: 1px solid var(--line); border-radius: .4rem; }
-.doc pre code { font-size: .95rem; line-height: 1.55; color: var(--paint); } .doc pre .c { color: var(--dim); }
-.doc table { width: 100%; margin: 0 0 1.25rem; border-collapse: collapse; font-size: 1.15rem; }
-.doc th, .doc td { padding: .45rem .9rem .45rem 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
-.doc th { color: var(--dim); font-weight: 500; text-transform: uppercase; font-size: 1rem; }
+/* Pages to read: the docs, the changelog and the privacy page. Plain on purpose: the system's own font, ordinary case,
+   one grey background, and colour only on links. The loud look is the front page's. */
+body:has(.doc) { --ink: #16181a; --panel: #1f2224; --line: #33373a; --dim: #a3a8ab; font: 400 1.0625rem/1.65 system-ui, -apple-system, "Segoe UI", sans-serif; letter-spacing: 0; color: #dcdedf; background: var(--ink); }
+body:has(.doc) .bar { background: var(--ink); }
+body:has(.doc) .top { font-size: 1rem; text-transform: none; } body:has(.doc) .top .home { font-size: 1.125rem; font-weight: 600; } body:has(.doc) .top .home small { display: none; }
+body:has(.doc) .top img { width: 2rem; height: 2rem; } body:has(.doc) .top a:hover { color: #fff; text-decoration: underline; }
+body:has(.doc) .hazard { padding: 0; background: none; color: inherit; font-weight: inherit; border-radius: 0; } body:has(.doc) .hazard span { padding: 0; }
+body:has(.doc) .top .hazard:hover { filter: none; }
+body:has(.doc) footer { border-top: 1px solid var(--line); font-size: .9375rem; } body:has(.doc) footer::before { display: none; } body:has(.doc) .by { font-weight: inherit; }
+
+.doc { padding-block: 3rem 5rem; max-width: 44rem; }
+.doc h1, .doc h2, .doc h3 { color: #fff; background: none; filter: none; text-transform: none; font-weight: 650; letter-spacing: -.01em; line-height: 1.25; }
+.doc h1 { font-size: 2.125rem; margin: 0 0 1rem; } .doc h2 { font-size: 1.5rem; margin: 2.75rem 0 .75rem; } .doc h3 { font-size: 1.1875rem; margin: 2rem 0 .5rem; }
+.doc p, .doc ul, .doc ol { margin: 0 0 1.1rem; max-width: none; } .doc ul, .doc ol { padding-left: 1.4rem; } .doc li { margin-bottom: .45rem; } .doc li::marker { color: var(--dim); }
+.doc a { color: #8ab8ff; text-decoration-color: rgb(138 184 255 / .45); } .doc a:hover { text-decoration-color: currentColor; }
+.doc b, .doc strong { color: #fff; font-weight: 650; }
+.doc .lead { font-size: 1.1875rem; line-height: 1.6; color: #c3c7c9; margin-bottom: 1.75rem; }
+.doc time { font: 400 .9375rem var(--mono); color: var(--dim); margin-left: .75rem; }
+.doc .note { border-left: 3px solid var(--line); padding-left: 1rem; color: #c3c7c9; }
+.doc code { font-size: .875em; color: #eceeef; padding: .12em .35em; background: #272b2e; border-radius: .25rem; } .doc a code { color: inherit; }
+.doc pre { margin: 0 0 1.25rem; padding: .9rem 1.1rem; overflow-x: auto; background: var(--panel); border: 1px solid var(--line); border-radius: .4rem; }
+.doc pre code { padding: 0; background: none; font-size: .875rem; line-height: 1.6; } .doc pre .c { color: var(--dim); }
+.doc table { width: 100%; margin: 0 0 1.25rem; border-collapse: collapse; font-size: 1rem; line-height: 1.5; }
+.doc th, .doc td { padding: .55rem 1rem .55rem 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; } .doc th { color: #fff; font-weight: 600; }
 .doc .scroll { overflow-x: auto; margin-bottom: 1.25rem; } .doc .scroll table { margin: 0; min-width: 30rem; }
-kbd { font: .8em var(--mono); padding: .05rem .35rem; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: .3rem; background: var(--panel); white-space: nowrap; }
-.doc .next { margin-top: 3rem; padding-top: 1.25rem; border-top: 1px solid var(--line); font-weight: 700; text-transform: uppercase; }
-.doc .next a { text-decoration: none; color: var(--tape); } .doc .next a::after { content: " →"; }
+.doc kbd { font: .8em var(--mono); padding: .1rem .4rem; border: 1px solid var(--line); border-radius: .3rem; background: var(--panel); white-space: nowrap; }
+.doc .next { margin-top: 3rem; padding-top: 1.25rem; border-top: 1px solid var(--line); } .doc .next a::after { content: " →"; }
+
+/* Docs: the list of pages beside the text, above it on a phone. */
+.docs { display: grid; grid-template-columns: 13rem minmax(0, 1fr); gap: 0 4rem; align-items: start; }
+.toc { position: sticky; top: 0; padding-block: 3.3rem 2rem; font-size: .9375rem; line-height: 1.4; }
+.toc ul { list-style: none; margin: 0; padding: 0; } .toc li { margin: 0 0 .7rem; }
+.toc a { text-decoration: none; color: var(--dim); } .toc a:hover { color: #fff; } .toc a[aria-current] { color: #fff; font-weight: 600; }
 
 @media (max-width: 52rem) {
   .top { gap: .5rem 1.1rem; font-size: 1.0625rem; } .top .home { font-size: 1.4rem; } .top .home small, .top .hazard { display: none; } .top img { width: 2.5rem; height: 2.5rem; }
@@ -92,7 +102,7 @@ kbd { font: .8em var(--mono); padding: .05rem .35rem; border: 1px solid var(--li
   .player { padding: .75rem; margin-inline: -.9rem; } .player button { width: 4.5rem; height: 4.5rem; border-width: 4px; } .player svg { width: 30px; } .finder::before, .finder::after, .finder i::before, .finder i::after { width: 2rem; height: 2rem; }
   .feature, .feature.flip { grid-template-columns: 1fr; gap: 1.1rem; padding-top: 3rem; } .feature.flip .shot { order: 0; } .shot { padding: .6rem; margin-inline: -.6rem; } .feature p { font-size: 1.3125rem; }
   .cards > div { padding: 1.25rem; gap: 1.1rem; } .install { grid-template-columns: 1fr; } .install .more { grid-column: auto; } .by { width: 100%; }
-  .docs { grid-template-columns: minmax(0, 1fr); } .doc code { overflow-wrap: anywhere; } .toc { position: static; padding: 1.5rem 0 0; font-size: 1.0625rem; }
+  .docs { grid-template-columns: minmax(0, 1fr); } .doc code { overflow-wrap: anywhere; } .toc { position: static; padding: 1.5rem 0 0; }
   .toc ul { display: flex; flex-wrap: wrap; gap: .35rem 1.1rem; padding: 0 0 1rem; border: 0; border-bottom: 1px solid var(--line); } .toc li { margin: 0; }
-  .docs .doc { padding-top: 2.25rem; }
+  .doc { padding-top: 2rem; }
 }
