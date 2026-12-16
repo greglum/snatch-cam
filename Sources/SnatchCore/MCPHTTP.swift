@@ -33,11 +33,15 @@ public struct MCPEndpoint: Codable, Sendable {
         return ((try? await URLSession.shared.data(for: ping))?.1 as? HTTPURLResponse)?.statusCode == 200 ? e : nil
     }
 
+    /// This process, to the app: one relay per agent.
+    private static let client = UUID().uuidString
+
     func request(_ body: Data) -> URLRequest {
         var req = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/mcp")!)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        req.setValue(Self.client, forHTTPHeaderField: "X-Snatch-Client")
         req.httpBody = body
         return req
     }
@@ -79,6 +83,8 @@ struct MCPHTTPRequest {
     private var scanned = 0
     private var bodyStart: Int?
     private var length = 0
+    /// Which relay sent it ("" for a client that doesn't say).
+    private(set) var client = ""
 
     init(token: String) { self.token = token }
 
@@ -104,6 +110,7 @@ struct MCPHTTPRequest {
             guard let n = Int(declared), n >= 0 else { return .reject("400 Bad Request") }
             guard n <= Self.maxBodyBytes else { return .reject("413 Content Too Large") }
             length = n
+            client = headers["x-snatch-client"] ?? ""
             bodyStart = end.upperBound
         }
         guard let bodyStart, buf.count - bodyStart >= length else { return .needMore }
@@ -182,7 +189,7 @@ public final class MCPHTTPServer: @unchecked Sendable {
             switch conn.request.append(data ?? Data()) {
             case .ready(let body):
                 self.doneReading(conn)
-                self.respond(c, body: body)
+                self.respond(c, body: body, client: conn.request.client)
             case .reject(let status):
                 self.doneReading(conn)
                 Self.send(c, status, nil)
@@ -201,10 +208,10 @@ public final class MCPHTTPServer: @unchecked Sendable {
         c.send(content: out, completion: .contentProcessed { _ in c.cancel() })
     }
 
-    private func respond(_ c: NWConnection, body: Data) {
+    private func respond(_ c: NWConnection, body: Data, client: String) {
         // Each request in its own task, so a long tool call doesn't hold up get_status or stop_recording.
         Task {
-            if let reply = await self.mcp.handle(data: body), let data = try? JSONSerialization.data(withJSONObject: reply) {
+            if let reply = await self.mcp.handle(data: body, client: client), let data = try? JSONSerialization.data(withJSONObject: reply) {
                 Self.send(c, "200 OK", data)
             } else {
                 Self.send(c, "202 Accepted", nil)
@@ -229,10 +236,10 @@ public enum MCPRelay {
         let out = Locked(FileHandle.standardOutput)
         await withDiscardingTaskGroup { group in
             do {
-                for try await line in FileHandle.standardInput.bytes.lines where !line.allSatisfy(\.isWhitespace) {
+                for try await line in MCPServer.lines(FileHandle.standardInput.bytes) {
                     // One task per line: the agent can ask for status or stop while a long call is still running.
                     group.addTask {
-                        if let reply = await forward(Data(line.utf8), endpoint) { out.mutate { $0.write(reply + Data([0x0A])) } }
+                        if let reply = await forward(line, endpoint) { out.mutate { $0.write(reply + Data([0x0A])) } }
                     }
                 }
             } catch {}

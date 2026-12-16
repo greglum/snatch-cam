@@ -892,6 +892,16 @@ private func mcpCall(_ s: MCPServer, _ tool: String, _ args: [String: Any]) asyn
     #expect(try lib.take(number: 7, project: p.id)?.folder == renamed.path)
     try fm.removeItem(at: p.takesFolder.appendingPathComponent("007 intro copy"))
 
+    // Two takes that swapped numbers, with their rows.
+    let six2 = p.takesFolder.appendingPathComponent("007 was six"), seven2 = p.takesFolder.appendingPathComponent("006 was seven")
+    try fm.moveItem(at: six, to: six2); try fm.moveItem(at: renamed, to: seven2)
+    r = try lib.rescan(project: p)
+    #expect(r.indexed == 2 && r.removed == 0 && r.skipped.isEmpty)
+    #expect(try lib.take(number: 6, project: p.id)?.id == t7.id)
+    #expect(try lib.take(number: 7, project: p.id)?.folder == six2.path)
+    try fm.moveItem(at: six2, to: six); try fm.moveItem(at: seven2, to: renamed)
+    #expect(try lib.rescan(project: p).skipped.isEmpty)
+
     // The drive is unplugged: an error, and the index is untouched.
     let away = URL(fileURLWithPath: p.folder + " (ejected)")
     try fm.moveItem(at: URL(fileURLWithPath: p.folder), to: away)
@@ -956,6 +966,9 @@ private func mcpCall(_ s: MCPServer, _ tool: String, _ args: [String: Any]) asyn
     a.0.take = try lib.indexTake(folder: folder, project: p); b.0.take = a.0.take
     _ = try await bring(a, .angle); _ = try await bring(b, .angle); _ = try await bring(a, .angle)
     #expect(try TakeManifest.load(folder).files.map(\.name) == ["external/Camera/angle/C0001 2.MP4", "external/Camera/angle/C0001.MP4"])
+    // It matches no take any more (the card's clock was corrected): the project gets a copy, and the take keeps its angle.
+    let loose = try await bring(lastWeek, .angle)
+    #expect(text(loose) == "last week" && text(folder.appendingPathComponent("external/Camera/angle/C0001.MP4")) == "last week")
 }
 
 // MARK: - External clips
@@ -1552,16 +1565,25 @@ struct StubbornSummarizer: Summarizer {
 @Test func pipelinesOfDeadProcessesAreMarkedInterrupted() throws {
     let lib = try Library(home: tempDir(), root: tempDir())
     let dead = try testTake(lib), live = try testTake(lib), idle = try testTake(lib)
+    // Another Snatch Cam process: any program with our CLI's name will do.
+    let cli = tempDir().appendingPathComponent("snatch")
+    try FileManager.default.copyItem(at: URL(fileURLWithPath: "/bin/sleep"), to: cli)
+    let other = Process(); other.executableURL = cli; other.arguments = ["60"]; try other.run()
+    defer { other.terminate() }
     // A pid that existed and is gone.
     let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/true"); try p.run(); p.waitUntilExit()
     try lib.setPipeline(PipelineStatus.transcribing, take: dead.id); lib.setPipelineOwner(p.processIdentifier, take: dead.id)
-    try lib.setPipeline(PipelineStatus.transcribing, take: live.id); lib.setPipelineOwner(1, take: live.id)  // launchd: always alive
+    try lib.setPipeline(PipelineStatus.transcribing, take: live.id); lib.setPipelineOwner(other.processIdentifier, take: live.id)
+    // Alive, but not ours: after a reboot another program has the pid.
+    let reused = try testTake(lib)
+    try lib.setPipeline(PipelineStatus.transcribing, take: reused.id); lib.setPipelineOwner(1, take: reused.id)
     try lib.setPipeline(PipelineStatus.done, take: idle.id); lib.setPipelineOwner(p.processIdentifier, take: idle.id)
-    #expect(lib.markAbandonedPipelines() == 1)
+    #expect(lib.markAbandonedPipelines() == 2)
+    #expect(try lib.take(id: reused.id)?.pipeline == PipelineStatus.interrupted)
     #expect(try lib.take(id: dead.id)?.pipeline == PipelineStatus.interrupted)
     #expect(try lib.take(id: live.id)?.pipeline == PipelineStatus.transcribing)
     #expect(try lib.take(id: idle.id)?.pipeline == PipelineStatus.done)
-    #expect(lib.pipelineOwner(take: dead.id) == nil && lib.pipelineOwner(take: live.id) == 1)
+    #expect(lib.pipelineOwner(take: dead.id) == nil && lib.pipelineOwner(take: live.id) == other.processIdentifier)
     // A take another live process is transcribing is not started a second time here, and keeps its status.
     let pipeline = PostTakePipeline(library: lib)
     #expect(pipeline.enqueue(folder: live.folder) == false)
@@ -1852,6 +1874,7 @@ struct LanguageSpy: TranscriptionProvider {
     // Errors that are the app working as intended are not reported.
     #expect(TelemetryConfig.isExpected(SnatchError.capture("project \"P\" already exists")))
     #expect(TelemetryConfig.isExpected(SnatchError.permission("no Deepgram API key")))
+    #expect(TelemetryConfig.isExpected(SnatchError.capture("/x already holds project \"Secret\"; open it under that name")))
     #expect(TelemetryConfig.isExpected(CancellationError()))
     #expect(!TelemetryConfig.isExpected(SnatchError.writer("Deepgram HTTP 500")))
     #expect(!TelemetryConfig.isExpected(SnatchError.capture("the encoder stopped")))
@@ -1985,4 +2008,61 @@ struct LanguageSpy: TranscriptionProvider {
     gate.signal()
     for _ in 0..<200 where r?.folderBytes == nil { try await Task.sleep(for: .milliseconds(10)); r = gauge.reading(url, folder: true, maxAge: 60) }
     #expect(r?.folderBytes == 7)
+}
+
+@Test func aTrashedTakesTranscriptionLeavesTheNextTakeAlone() async throws {
+    let lib = try Library(home: tempDir(), root: tempDir())
+    let a = try testTake(lib)
+    let pipeline = PostTakePipeline(library: lib)
+    let gate = Gate()
+    pipeline.providers = (gate.transcriber(), nil)
+    pipeline.enqueue(folder: a.folder)
+    try await waitUntil(gate.runs.value == 1)
+    // Trashed (here: deleted, so the test leaves nothing in the Trash), and SQLite gives its id to the next take.
+    try FileManager.default.removeItem(atPath: a.folder)
+    _ = try lib.trash(take: a)
+    // (Its folder is named by hand: within one second both would get the same name.)
+    let p = try #require(try lib.currentProject()), folder = p.takesFolder.appendingPathComponent("001 next")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    try TakeManifest(status: "complete", startedAt: Date(), startTimecode: "", originHostSeconds: 0, durationSeconds: 1, files: []).save(to: folder)
+    let b = try lib.indexTake(folder: folder, project: p)
+    #expect(b.id == a.id)
+    gate.release()
+    await pipeline.waitForQueue()
+    #expect(try lib.take(id: b.id)?.pipeline == nil)
+}
+
+@Test func speechOnTheSecondChannelIsKept() throws {
+    let dir = tempDir(), fmt = AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 2)!
+    let wav = dir.appendingPathComponent("MIC.wav"), flac = dir.appendingPathComponent("speech.flac")
+    let b = AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity: 48_000)!
+    b.frameLength = 48_000
+    for i in 0..<48_000 { b.floatChannelData![0][i] = 0; b.floatChannelData![1][i] = 0.5 * sin(Float(i) * 0.05) }
+    do { try AVAudioFile(forWriting: wav, settings: fmt.settings).write(from: b) }
+    try AudioPrep.speechFLAC(from: wav, to: flac)
+    let f = try AVAudioFile(forReading: flac)
+    let out = AVAudioPCMBuffer(pcmFormat: f.processingFormat, frameCapacity: AVAudioFrameCount(f.length))!
+    try f.read(into: out)
+    #expect((0..<Int(out.frameLength)).map { abs(out.floatChannelData![0][$0]) }.max()! > 0.2)
+}
+
+@Test func mcpMessagesEndAtNewlinesOnly() async throws {
+    let text = "{\"a\":\"one\u{2028}two\u{85}\"}\n\n  \r\n{\"b\":1}"
+    let (bytes, c) = AsyncStream<UInt8>.makeStream()
+    for b in text.utf8 { c.yield(b) }
+    c.finish()
+    var got: [String] = []
+    for try await l in MCPServer.lines(bytes) { got.append(String(decoding: l, as: UTF8.self)) }
+    #expect(got == ["{\"a\":\"one\u{2028}two\u{85}\"}", "{\"b\":1}"])
+}
+
+@Test func aSliverOfOverlapIsNotAMatch() {
+    // A long clip against a short take: for every true lag, the best one found must be it.
+    var rng = SeededRNG(seed: 21)
+    for lag in stride(from: -900, through: 900, by: 150) {
+        let long = (0..<4_000).map { _ in Float.random(in: 0...1, using: &rng) < 0.04 ? Float.random(in: 2...6, using: &rng) : -0.1 }
+        let short = (0..<1_600).map { long[$0 + 1_200 + lag] + Float.random(in: -1...1, using: &rng) }
+        let r = ExternalSync.bestLag(short, long, range: -3_900...1_500, exclusion: 40)
+        #expect(r.lag == -(1_200 + lag) && r.score / max(r.runnerUp, 0.001) > 1.4)
+    }
 }

@@ -71,6 +71,9 @@ public final class PostTakePipeline: @unchecked Sendable {
         return folder.appendingPathComponent(f.name)
     }
 
+    /// Any take is queued or being transcribed in this process, whichever project it is in.
+    public static var isWorking: Bool { !busy.value.isEmpty }
+
     static func isBusyAnywhere(_ folder: String) -> Bool { busy.value.contains(folder) }
 
     public struct Output: Codable, Sendable {
@@ -90,7 +93,7 @@ public final class PostTakePipeline: @unchecked Sendable {
         if library.isBeingRecorded(URL(fileURLWithPath: take.folder)) {
             throw SnatchError.capture("\(label) is still being recorded; transcribe it once it has stopped")
         }
-        if let pid = library.pipelineOwner(take: take.id), pid != getpid(), Library.isAlive(pid),
+        if let pid = library.pipelineOwner(take: take.id), pid != getpid(), Recovery.isAlive(pid),
            PipelineStatus.running.contains((try? library.take(id: take.id))?.pipeline ?? "") {
             throw SnatchError.capture("\(label) is being transcribed by another Snatch Cam process (pid \(pid))")
         }
@@ -101,7 +104,7 @@ public final class PostTakePipeline: @unchecked Sendable {
     }
 
     private func release(_ take: TakeRecord) {
-        library.setPipelineOwner(nil, take: take.id)
+        if library.isListed(take) { library.setPipelineOwner(nil, take: take.id) }
         Self.busy.mutate { _ = $0.remove(take.folder) }
     }
 
@@ -132,13 +135,13 @@ public final class PostTakePipeline: @unchecked Sendable {
             return out
         } catch is CancellationError {
             // Cancelled (`cancel(folder:)`, or the caller's task): not a failure, and it can be run again.
-            try? library.setPipeline(PipelineStatus.interrupted, take: take.id)
+            if library.isListed(take) { try? library.setPipeline(PipelineStatus.interrupted, take: take.id) }
             ended("cancelled")
             throw CancellationError()
         } catch {
             // The status is shown in the app and returned by MCP's list_takes, and callers print what is thrown:
             // neither may carry a key or a request URL.
-            try? library.setPipeline(PipelineStatus.failedPrefix + Redact.describe(error), take: take.id)
+            if library.isListed(take) { try? library.setPipeline(PipelineStatus.failedPrefix + Redact.describe(error), take: take.id) }
             ended(.reason(error))
             throw Redact.sanitized(error)
         }
@@ -147,7 +150,9 @@ public final class PostTakePipeline: @unchecked Sendable {
     private func run(_ take: TakeRecord, provider: String?, summary summaryPref: String?) async throws -> Output {
         let folder = URL(fileURLWithPath: take.folder)
         // After the deadline this work is abandoned, not awaited: once cancelled it must not write a status again.
-        func status(_ s: String) throws { try Task.checkCancellation(); try library.setPipeline(s, take: take.id) }
+        // Nor when the take was trashed meanwhile.
+        func proceed() throws { try Task.checkCancellation(); if !library.isListed(take) { throw CancellationError() } }
+        func status(_ s: String) throws { try proceed(); try library.setPipeline(s, take: take.id) }
         do {
             try status(PipelineStatus.transcribing)
             try? library.setTitleError(nil, take: take.id)
@@ -180,7 +185,7 @@ public final class PostTakePipeline: @unchecked Sendable {
                 }
             }
             // A summary left from an earlier run describes the old transcript.
-            try Task.checkCancellation()
+            try proceed()
             if summary == nil { try? FileManager.default.removeItem(at: folder.appendingPathComponent("summary.md")) }
             try library.saveTranscript(transcript, summary: summary, take: take.id)
 
@@ -242,7 +247,7 @@ extension PostTakePipeline {
             return (nil, current?.folder == folder ? current?.task : nil)
         }
         if let waiting {
-            try? library.setPipeline(PipelineStatus.interrupted, take: waiting.id)
+            if library.isListed(waiting) { try? library.setPipeline(PipelineStatus.interrupted, take: waiting.id) }
             release(waiting)
         }
         running?.cancel()
@@ -360,7 +365,8 @@ extension Library {
         try? setSetting("pipeline.owner.\(id)", pid.map(String.init))
     }
 
-    static func isAlive(_ pid: Int32) -> Bool { kill(pid, 0) == 0 || errno == EPERM }
+    /// Still the same take in the list. Once it is trashed, SQLite gives its id to the next new take.
+    func isListed(_ t: TakeRecord) -> Bool { (try? take(id: t.id))?.folder == t.folder }
 
     /// Marks as "interrupted" the takes left queued or running by a process that no longer exists (a killed CLI or
     /// `snatch mcp`). Unlike `markInterruptedPipelines` it leaves alone what a live process is working on. Returns how many.
@@ -373,7 +379,7 @@ extension Library {
             let take = (try? take(id: id)) ?? nil
             // Our own pid on a take this process is not working on: a recycled pid.
             let ours = pid == getpid() && take.map { PostTakePipeline.isBusyAnywhere($0.folder) } == true
-            if let pid, ours || (pid != getpid() && Self.isAlive(pid)) { continue }
+            if let pid, ours || (pid != getpid() && Recovery.isAlive(pid)) { continue }
             if let take, PipelineStatus.running.contains(take.pipeline ?? "") {
                 try? setPipeline(PipelineStatus.interrupted, take: id)
                 n += 1

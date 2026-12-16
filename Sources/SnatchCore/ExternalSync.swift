@@ -86,9 +86,12 @@ public enum ExternalSync {
     /// and the best score at least `exclusion` away (how unambiguous the peak is).
     static func bestLag(_ a: [Float], _ b: [Float], range: ClosedRange<Int>, exclusion: Int) -> (lag: Int, score: Float, runnerUp: Float) {
         var scores: [(Int, Float)] = []
+        // Scores are per sample, so a sliver of overlap at either end can beat the real match by chance: at least half of
+        // the shorter sound has to overlap.
+        let least = max(50, min(a.count, b.count) / 2)
         for lag in range {
             let i0 = max(0, -lag), i1 = min(b.count, a.count - lag)
-            guard i1 - i0 > 50 else { continue }
+            guard i1 - i0 > least else { continue }
             var dot: Float = 0
             b.withUnsafeBufferPointer { pb in a.withUnsafeBufferPointer { pa in
                 vDSP_dotpr(pb.baseAddress! + i0, 1, pa.baseAddress! + i0 + lag, 1, &dot, vDSP_Length(i1 - i0))
