@@ -48,6 +48,14 @@ private final class CLI {
     expectError(try snatch("record", "--seconds", "-1"), "--seconds needs a positive number")
     expectError(try snatch("record", "--out"), "--out needs a value")
     expectError(try snatch("sources", "extra"), "unexpected argument \"extra\"")
+    let dirA = snatch.home.appendingPathComponent("dup-a")
+    let dirB = snatch.home.appendingPathComponent("dup-b")
+    expectError(try snatch("project", "new", "--folder", dirA.path, "--folder", dirB.path, "MyProject"), "duplicate option --folder")
+    #expect(!FileManager.default.fileExists(atPath: dirA.path) && !FileManager.default.fileExists(atPath: dirB.path))
+    expectError(try snatch("takes", "--json", "--json"), "duplicate option --json")
+    #expect(try snatch("project", "new", "AudioRoute").status == 0)
+    let multiAudioIn = try snatch("scene", "set", "--system", "--audio-in", "SCREEN=SYSTEM", "--audio-in", "CAMERA=")
+    #expect(!multiAudioIn.err.contains("duplicate option"), "\(multiAudioIn)")
     #expect(try snatch("no-such-command").status != 0)
 }
 
