@@ -46,7 +46,14 @@ public struct DriftStats: Codable, Sendable {
 /// resampler reads the input at that rate. A slow control loop pulls the read position onto the fit, so the
 /// ratio changes smoothly and never clicks.
 public final class DriftCorrector {
+    /// Of the output.
     public let sampleRate: Double
+    /// Of the input. Any rate: it is converted on the way.
+    public let inputRate: Double
+    /// Input samples per output sample, were both clocks exact.
+    private let step: Double
+    private let taps: Int
+    private let table: [Float]
     public let channels: Int
     public private(set) var stats = DriftStats()
     /// The input is in a format this cannot read (big-endian, an odd sample size). Nothing comes out; the owner
@@ -100,12 +107,17 @@ public final class DriftCorrector {
     static let maxInsertSeconds = 0.25
     static let debug = ProcessInfo.processInfo.environment["SNATCH_DRIFT_DEBUG"] != nil
     private var debugCount = 0
-    static let taps = 32
     static let phases = 512
-    static let table: [Float] = makeTable()
+    private static let sameRate = makeTable(taps: 32, cutoff: 0.97)
 
-    public init(sampleRate: Double = 48_000, channels: Int) throws {
+    public init(sampleRate: Double = 48_000, inputRate: Double? = nil, channels: Int) throws {
         self.sampleRate = sampleRate
+        self.inputRate = inputRate ?? sampleRate
+        step = self.inputRate / sampleRate
+        guard step > 0.01, step < 100 else { throw SnatchError.capture("unusable sample rate \(self.inputRate)") }
+        // Going down in rate, what the output cannot hold is filtered out, which takes a longer kernel.
+        taps = 32 * max(1, Int(step.rounded(.up)))
+        table = step > 1 ? Self.makeTable(taps: taps, cutoff: 0.97 / step) : Self.sameRate
         self.channels = channels
         levels = Locked((Array(repeating: 0, count: channels), 0))
         meter = Locked(Array(repeating: 0, count: channels))
@@ -138,10 +150,10 @@ public final class DriftCorrector {
         let h = host - hostRef!
 
         // Where the fit says this buffer should start; a big miss means the device lost or repeated audio.
-        let predicted = Double(inputEnd) / sampleRate + intercept + slope * Double(inputEnd)
+        let predicted = Double(inputEnd) / inputRate + intercept + slope * Double(inputEnd)
         let miss = h - predicted
         if Self.debug, let pk = samples.indices.first(where: { abs(samples[$0]) > 0.2 }) {
-            FileHandle.standardError.write(Data(String(format: "loud IN  at host %.4f (buffer h=%.4f +%d)\n", host + Double(pk / channels) / sampleRate, h, pk / channels).utf8))
+            FileHandle.standardError.write(Data(String(format: "loud IN  at host %.4f (buffer h=%.4f +%d)\n", host + Double(pk / channels) / inputRate, h, pk / channels).utf8))
         }
         if Self.debug, debugCount < 30 || debugCount % 200 == 0 {
             FileHandle.standardError.write(Data(String(format: "drift h=%.4f in=%lld frames=%d miss=%.2fms readPos=%.0f target=%.0f out=%lld wall=%.4f\n",
@@ -151,11 +163,11 @@ public final class DriftCorrector {
         var input = samples[...]
         if inputEnd > 0, abs(miss) > Self.holeSeconds {
             stats.discontinuities += 1
-            let n = Int((abs(miss) * sampleRate).rounded())
+            let n = Int((abs(miss) * inputRate).rounded())
             if miss > Self.maxInsertSeconds {
                 // Long gap (e.g. a process tap that was idle): jump both timelines instead of buffering zeros.
                 // The output PTS jumps too; writers fill the hole with silence.
-                let ratio = 1 / (1 + slope * sampleRate)
+                let ratio = step / (1 + slope * inputRate)
                 inputEnd += Int64(n)
                 ring.removeAll(keepingCapacity: true)
                 ringBase = inputEnd
@@ -173,7 +185,7 @@ public final class DriftCorrector {
                 if drop == frames { return nil }
             }
         } else {
-            fit(n: Double(inputEnd), r: h - Double(inputEnd) / sampleRate, frames: frames)
+            fit(n: Double(inputEnd), r: h - Double(inputEnd) / inputRate, frames: frames)
             if fitSeconds > 5 { stats.maxJitterMs = max(stats.maxJitterMs, abs(miss) * 1000) }
         }
         ring.append(contentsOf: input)
@@ -182,7 +194,7 @@ public final class DriftCorrector {
     }
 
     private func fit(n: Double, r: Double, frames: Int) {
-        let dt = Double(frames) / sampleRate
+        let dt = Double(frames) / inputRate
         let decay = exp(-dt / 30)
         w *= decay; snn *= decay; snr *= decay
         // Weighted Welford update.
@@ -195,35 +207,35 @@ public final class DriftCorrector {
         fitSeconds += dt
         if fitSeconds > 2, snn > 0 {
             // Clamp to ±1000 ppm: anything beyond that is a broken timestamp, not a crystal.
-            slope = max(-1e-3 / sampleRate, min(1e-3 / sampleRate, snr / snn))
+            slope = max(-1e-3 / inputRate, min(1e-3 / inputRate, snr / snn))
         }
         intercept = mr - slope * mn
-        stats.devicePPM = -slope * sampleRate * 1_000_000
+        stats.devicePPM = -slope * inputRate * 1_000_000
     }
 
     /// Input position (absolute, fractional) that belongs at output sample k according to the fit.
     private func targetPos(_ k: Int64) -> Double {
-        // host(n) = n/sr + intercept + slope*n  →  n = (t − intercept) / (1/sr + slope)
+        // host(n) = n/rate + intercept + slope*n  →  n = (t − intercept) / (1/rate + slope)
         let t = Double(k) / sampleRate
-        return (t - intercept) / (1 / sampleRate + slope)
+        return (t - intercept) / (1 / inputRate + slope)
     }
 
     private func render() -> CMSampleBuffer? {
-        let half = Self.taps / 2
+        let half = taps / 2
         // Ratio of input samples per output sample from the fit, plus a 1 s pull toward the fitted position.
-        let base = 1 / (1 + slope * sampleRate)
+        let base = step / (1 + slope * inputRate)
         let err = targetPos(outCount) - readPos
-        let ratio = base + max(-0.002, min(0.002, err / sampleRate))
+        let ratio = base + max(-0.002 * step, min(0.002 * step, err / sampleRate))
         let available = Double(inputEnd - Int64(half) - 1) - readPos
         let n = max(0, Int(available / ratio))
         guard n > 0 else { return nil }
 
         var out = [Float](repeating: 0, count: n * channels)
-        Self.table.withUnsafeBufferPointer { tab in
+        table.withUnsafeBufferPointer { tab in
             ring.withUnsafeBufferPointer { src in
                 out.withUnsafeMutableBufferPointer { dst in
                     var pos = readPos
-                    var a = [Float](repeating: 0, count: Self.taps)
+                    var a = [Float](repeating: 0, count: taps)
                     for i in 0..<n {
                         let ip = Int64(pos.rounded(.down))
                         let frac = pos - Double(ip)
@@ -232,15 +244,15 @@ public final class DriftCorrector {
                         let mix = Float(ph - Double(p0))
                         // Interpolate between two adjacent phase rows.
                         var m = mix
-                        vDSP_vintb(tab.baseAddress! + p0 * Self.taps, 1, tab.baseAddress! + (p0 + 1) * Self.taps, 1, &m, &a, 1, vDSP_Length(Self.taps))
+                        vDSP_vintb(tab.baseAddress! + p0 * taps, 1, tab.baseAddress! + (p0 + 1) * taps, 1, &m, &a, 1, vDSP_Length(taps))
                         let first = Int(ip - ringBase) - (half - 1)
                         for c in 0..<channels {
                             var acc: Float = 0
                             if first >= 0 {
-                                vDSP_dotpr(src.baseAddress! + first * channels + c, vDSP_Stride(channels), a, 1, &acc, vDSP_Length(Self.taps))
+                                vDSP_dotpr(src.baseAddress! + first * channels + c, vDSP_Stride(channels), a, 1, &acc, vDSP_Length(taps))
                             } else {
                                 // Very start: treat samples before the first as silence.
-                                for t in 0..<Self.taps where first + t >= 0 { acc += src[(first + t) * channels + c] * a[t] }
+                                for t in 0..<taps where first + t >= 0 { acc += src[(first + t) * channels + c] * a[t] }
                             }
                             dst[i * channels + c] = acc
                         }
@@ -264,7 +276,7 @@ public final class DriftCorrector {
         }
         meter.mutate { v in for c in 0..<channels { v[c] = max(v[c], peaks[c]) } }
         let start = outStart! + CMTime(value: outCount, timescale: CMTimeScale(sampleRate))
-        stats.correctionFrames += Double(n) * (1 - ratio)
+        stats.correctionFrames += Double(n) * (1 - ratio / step)
         readPos += Double(n) * ratio
         outCount += Int64(n)
 
@@ -368,10 +380,10 @@ public final class DriftCorrector {
         return out
     }
 
-    /// Kaiser-windowed sinc, cutoff 0.97 × Nyquist. Row p is the kernel for fractional offset p/phases;
+    /// Kaiser-windowed sinc, `cutoff` × the input's Nyquist. Row p is the kernel for fractional offset p/phases;
     /// tap t multiplies input sample (floor(pos) − taps/2 + 1 + t). Each row is normalised to unity DC gain.
-    static func makeTable() -> [Float] {
-        let cutoff = 0.97, beta = 8.0
+    static func makeTable(taps: Int, cutoff: Double) -> [Float] {
+        let beta = 8.0
         func bessel0(_ x: Double) -> Double {
             var sum = 1.0, term = 1.0
             for k in 1..<30 { term *= (x / 2 / Double(k)) * (x / 2 / Double(k)); sum += term }

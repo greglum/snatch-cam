@@ -224,7 +224,10 @@ final class AppModel {
 
     /// Projects open as tabs in the header, in tab order.
     var openProjectIDs: [Int] = (UserDefaults.standard.array(forKey: "openProjects") as? [Int]) ?? [] {
-        didSet { UserDefaults.standard.set(openProjectIDs, forKey: "openProjects") }
+        didSet {
+            // A test run on another library shares these defaults with the installed app: its ids mean nothing there.
+            if ProcessInfo.processInfo.environment["SNATCH_HOME"] == nil { UserDefaults.standard.set(openProjectIDs, forKey: "openProjects") }
+        }
     }
 
     var openProjects: [Project] { openProjectIDs.compactMap { id in projects.first { $0.id == id } } }
@@ -255,7 +258,8 @@ final class AppModel {
         // Anything marked as running by a process that is gone was cut off. A live `snatch` CLI's work is left alone.
         library.markAbandonedPipelines()
         // Keys saved by an earlier build trust only that program: re-save them so the app and CLI share them (once).
-        if !snapshotting { Credentials.shareExistingKeys() }
+        // Off the main thread: the Keychain may ask first.
+        if !snapshotting { await Task.detached { Credentials.shareExistingKeys() }.value }
         if !snapshotting { watchCards(); watchSleep() }
         reload()
         // Ask for permissions in one place first; starting the captures would fire the prompts in random order.

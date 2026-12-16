@@ -216,8 +216,11 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @u
         _latestPublic.mutate { $0 = nil }
         try? await stream?.stopCapture()
         stream = nil
-        if let transfer { VTPixelTransferSessionInvalidate(transfer) }
-        transfer = nil; pool = nil
+        // On the frames' queue: one that is still being copied has to be done with them.
+        queue.sync {
+            if let transfer { VTPixelTransferSessionInvalidate(transfer) }
+            transfer = nil; pool = nil
+        }
     }
 
     public func stream(_ stream: SCStream, didStopWithError error: Error) {

@@ -35,6 +35,8 @@ public struct VideoWriterStats: Codable, Sendable {
     public var failedAtSeconds: Double?
     /// Video frames that arrived after the failure and could not be written.
     public var framesLostAfterFailure = 0
+    /// Frames left out because their time was not after the frame before (some cameras repeat one). Nil when none were.
+    public var framesOutOfOrder: Int?
     /// Silence appended to an embedded audio track where its source skipped ahead (a long dropout), in frames.
     public var audioSilenceFrames: [String: Int] = [:]
 }
@@ -54,7 +56,16 @@ public final class VideoFileWriter: @unchecked Sendable {
     /// Video frames handed to this writer (written or not). queued − written − dropped = encoder backlog.
     private let _queued = Locked(0)
     public var backlog: Int { let s = stats; return max(0, _queued.value - s.framesWritten - s.framesDroppedAtWriter) }
+    /// Frames that may wait for the encoder: 10 s. One that is that far behind will not catch up, and a stop has to wait
+    /// for all of them. (Waiting frames are mostly the same image again: the screen's copies are limited.)
+    private let maxBacklog: Int
     private var finished = false
+    /// The last frame's time. `queue` only.
+    private var lastVideoPTS = CMTime.negativeInfinity
+    /// An input was not ready for 2 s. Until it is again, what is queued is not given 2 s each. `queue` only.
+    private var stuck = false
+    /// `finish` was called: no more waiting for an encoder that is stuck.
+    private let closing = Locked(false)
     /// Where each audio track's next sample belongs. AVAssetWriter closes up a jump in timestamps (audio at 0–1 s
     /// and 3–4 s makes a 2 s track), so a jump has to be filled with real silence to keep the track on the timeline.
     private var audioNext: [String: CMTime] = [:]
@@ -65,6 +76,7 @@ public final class VideoFileWriter: @unchecked Sendable {
         guard spec.fps >= 1, spec.width > 0, spec.height > 0 else {
             throw SnatchError.writer("\(url.lastPathComponent): unusable video format \(spec.width)×\(spec.height) at \(spec.fps) fps")
         }
+        maxBacklog = max(30, Int(spec.fps * 10))
         queue = DispatchQueue(label: "writer.\(url.lastPathComponent)", qos: .userInitiated)
         try? FileManager.default.removeItem(at: url)
         writer = try AVAssetWriter(outputURL: url, fileType: .mov)
@@ -195,9 +207,14 @@ public final class VideoFileWriter: @unchecked Sendable {
         // Capture hands the frame over and never touches it again, so crossing to the writer queue is safe.
         nonisolated(unsafe) let pixelBuffer = pixelBuffer
         _queued.mutate { $0 += 1 }
+        if backlog > maxBacklog { _stats.mutate { $0.framesDroppedAtWriter += 1 }; return }
         queue.async { [self] in
-            guard !finished, pts >= origin.host else { _queued.mutate { $0 -= 1 }; return }
+            // Not numeric: appending it raises an exception nothing can catch.
+            guard !finished, pts.isNumeric, pts >= origin.host else { _queued.mutate { $0 -= 1 }; return }
             guard stillWriting(at: pts) else { _queued.mutate { $0 -= 1 }; _stats.mutate { $0.framesLostAfterFailure += 1 }; return }
+            // A time that repeats or goes back makes AVAssetWriter give up on the whole movie, sound included.
+            guard pts > lastVideoPTS else { _queued.mutate { $0 -= 1 }; _stats.mutate { $0.framesOutOfOrder = ($0.framesOutOfOrder ?? 0) + 1 }; return }
+            lastVideoPTS = pts
             // A camera's first frame lands a little after t0 (up to one frame). Without a frame at exactly t0 the track
             // starts with a gap: players show black at 0:00 and editors a black first frame. Hold the first frame from t0.
             if !wroteFirstFrame {
@@ -254,21 +271,28 @@ public final class VideoFileWriter: @unchecked Sendable {
     /// Never drop because the encoder is momentarily busy (e.g. 5K HEVC warm-up): wait up to 2 s on the writer queue.
     /// Capture queues are separate, so waiting here only delays writing; the timeline stays continuous.
     private func waitUntilReady(_ input: AVAssetWriterInput) -> Bool {
-        if input.isReadyForMoreMediaData { return true }
+        if input.isReadyForMoreMediaData { stuck = false; return true }
+        if stuck, closing.value { return false }
+        let limit = stuck ? 50 : 2000
         let start = DispatchTime.now()
         while !input.isReadyForMoreMediaData {
             let ms = Int((DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1_000_000)
-            if ms > 2000 || writer.status != .writing { return false }
+            if ms > limit || writer.status != .writing { stuck = true; return false }
             usleep(500)
         }
+        stuck = false
         let ms = Int((DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1_000_000)
         _stats.mutate { $0.encoderStalls += 1; $0.longestStallMs = max($0.longestStallMs, ms) }
         return true
     }
 
+    /// How long closing the file may take, besides a second per minute of the take.
+    private let finishSeconds = 60.0
+
     /// Closes the movie at `end`. Safe to call twice, and on a writer that already failed (which throws its error:
     /// ending the session of a writer that is not writing raises an exception).
     public func finish(at end: CMTime) async throws -> VideoWriterStats {
+        closing.mutate { $0 = true }
         let canFinish: Bool = queue.sync {
             guard !finished else { return false }
             finished = true
@@ -279,7 +303,16 @@ public final class VideoFileWriter: @unchecked Sendable {
             writer.endSession(atSourceTime: max(end, origin.host))
             return true
         }
-        if canFinish { await writer.finishWriting() }
+        if canFinish {
+            // With the encoder hung this never returns. The file plays without it (it is written in fragments), and the
+            // take's other files still have to be finished.
+            nonisolated(unsafe) let writer = writer
+            do {
+                // Its own task: the caller being cancelled must not cut this short.
+                let limit = finishSeconds + (end - origin.host).seconds / 60, name = url.lastPathComponent
+                try await Task.detached { try await Deadline.run(seconds: limit, "finishing \(name)") { await writer.finishWriting() } }.value
+            } catch { _stats.mutate { if $0.failure == nil { $0.failure = "the encoder stopped responding" } } }
+        }
         if writer.status == .failed, let e = writer.error { _stats.mutate { if $0.failure == nil { $0.failure = e.localizedDescription } } }
         return stats
     }
