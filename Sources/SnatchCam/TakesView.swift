@@ -93,6 +93,7 @@ struct TakesView: View {
 
     var list: some View {
         VStack(spacing: 0) {
+            PaneTitle(symbol: "film.stack", text: "Takes", note: "↑ ↓ to switch")
             HStack(spacing: 2) {
                 ForEach(TakeFilter.allCases, id: \.self) { f in
                     Button { filter = f } label: {
@@ -117,7 +118,7 @@ struct TakesView: View {
                     .accessibilityAddTraits(filter == f ? .isSelected : [])
                 }
             }
-            .padding(2).background(RoundedRectangle(cornerRadius: 7).fill(Theme.bg)).padding(10)
+            .padding(2).background(RoundedRectangle(cornerRadius: 7).fill(Theme.bg)).padding(.horizontal, 10).padding(.bottom, 10)
 
             transcribeActions
 
@@ -207,10 +208,27 @@ struct TakesView: View {
     }
 }
 
+/// What a side of the takes view is: the list of takes and the open take's transcript looked alike.
+struct PaneTitle: View {
+    let symbol: String
+    let text: String
+    let note: String
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: symbol).font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.muted)
+            Text(text).font(Theme.ui(12, .semibold)).accessibilityAddTraits(.isHeader)
+            Spacer()
+            Text(note).font(Theme.ui(11)).foregroundStyle(Theme.faint)
+        }
+        .padding(.horizontal, 14).frame(height: 36)
+    }
+}
+
 struct TakeRow: View {
     @Bindable var model: AppModel
     let take: TakeRecord
     let selected: Bool
+    @State private var hover = false
 
     /// The title read from disk for this row (`.some(nil)`: read, and there is none).
     @State private var loaded: String??
@@ -226,19 +244,11 @@ struct TakeRow: View {
     }
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(alignment: .top, spacing: 10) {
+            TakePicture(take: take, recording: model.isRecording(take), length: model.duration(take.durationSeconds ?? 0))
             VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 8) {
-                    Text(String(format: "%03d", take.number)).font(Theme.mono(12, .medium))
-                    Text(title).font(Theme.ui(12)).foregroundStyle(Theme.muted).lineLimit(1)
-                }
-                HStack(spacing: 6) {
-                    if model.isRecording(take) {
-                        Circle().fill(Theme.red).frame(width: 6, height: 6)
-                        Text("Recording").font(Theme.ui(11)).foregroundStyle(Theme.red)
-                    } else {
-                        Text(model.duration(take.durationSeconds ?? 0)).font(Theme.mono(11)).foregroundStyle(Theme.muted)
-                    }
+                HStack(spacing: 5) {
+                    Text("Take \(take.number)").font(Theme.ui(13, .semibold)).foregroundStyle(Theme.text)
                     if take.problems > 0 { Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 10)).foregroundStyle(Theme.amber) }
                     if take.status == "recovered" { Image(systemName: "bandage").font(.system(size: 10)).foregroundStyle(Theme.amber).tooltip("Recovered after a crash") }
                     if PipelineStatus.running.contains(take.pipeline ?? "") {
@@ -247,14 +257,22 @@ struct TakeRow: View {
                         Image(systemName: "text.bubble.badge.exclamationmark").font(.system(size: 10)).foregroundStyle(Theme.amber)
                             .tooltip(PipelineLabel.text(p))
                     }
+                    Spacer(minLength: 0)
+                    if take.rating == .good { Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.green) }
+                    if take.rating == .bad { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.red) }
+                }
+                if model.isRecording(take) {
+                    Text("Recording").font(Theme.ui(11)).foregroundStyle(Theme.red)
+                } else {
+                    Text(title).font(Theme.ui(11)).foregroundStyle(selected ? Theme.chipText : Theme.muted).lineLimit(2).multilineTextAlignment(.leading)
                 }
             }
-            Spacer()
-            if take.rating == .good { Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.green) }
-            if take.rating == .bad { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.red) }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, 10).padding(.vertical, 7)
-        .background(RoundedRectangle(cornerRadius: 6).fill(selected ? Theme.hover : .clear))
+        .padding(8)
+        .background(RoundedRectangle(cornerRadius: 7).fill(selected ? Theme.blue.opacity(0.2) : hover ? Theme.rowHover : .clear))
+        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(selected ? Theme.blue.opacity(0.8) : .clear, lineWidth: 1))
+        .onHover { hover = $0 }
         .contentShape(Rectangle())
         .task(id: take.pipeline) {
             let folder = URL(fileURLWithPath: take.folder), pipeline = take.pipeline
@@ -264,6 +282,75 @@ struct TakeRow: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Take \(take.number), \(title)")
         .accessibilityValue([take.rating == .good ? "good" : take.rating == .bad ? "bad" : "not rated", take.problems > 0 ? "has problems" : nil].compactMap { $0 }.joined(separator: ", "))
+    }
+}
+
+/// A frame of the take, with its length: what tells one take from the next at a glance.
+struct TakePicture: View {
+    let take: TakeRecord
+    let recording: Bool
+    let length: String
+    @State private var image: CGImage?
+    @Environment(\.snapshotting) private var snapshotting
+
+    var body: some View {
+        ZStack {
+            Color.black
+            if let image = image ?? (snapshotting ? Self.forSnapshot(take) : nil) {
+                Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: .fit)
+            } else {
+                Image(systemName: recording ? "record.circle" : take.files.contains { $0.hasSuffix(".mov") } ? "film" : "waveform")
+                    .font(.system(size: 15)).foregroundStyle(recording ? Theme.red : Theme.faint)
+            }
+        }
+        .frame(width: 88, height: 50)
+        .overlay(alignment: .bottomTrailing) {
+            if !recording {
+                Text(length).font(Theme.mono(9, .medium)).foregroundStyle(.white)
+                    .padding(.horizontal, 4).padding(.vertical, 1).background(RoundedRectangle(cornerRadius: 3).fill(.black.opacity(0.75))).padding(3)
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 5))
+        .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Color.white.opacity(0.1), lineWidth: 1))
+        .accessibilityHidden(true)
+        // Read again once the take is saved: its movies are not opened while they are written.
+        .task(id: recording) {
+            guard !recording else { return }
+            let got = await Self.picture(take)
+            if !Task.isCancelled { image = got }
+        }
+    }
+
+    private final class Held { let image: CGImage; init(_ image: CGImage) { self.image = image } }
+    nonisolated(unsafe) private static let cache: NSCache<NSString, Held> = { let c = NSCache<NSString, Held>(); c.countLimit = 500; return c }()
+
+    /// The movie the player opens with, a little way in (the start is often the same desk in every take).
+    nonisolated private static func generator(_ take: TakeRecord) -> (AVAssetImageGenerator, CMTime)? {
+        let folder = URL(fileURLWithPath: take.folder)
+        let videos = (try? TakeManifest.load(folder))?.files.filter { $0.kind == "video" && $0.external == nil } ?? []
+        guard let v = videos.first(where: { $0.source?.kind == .camera }) ?? videos.first else { return nil }
+        let g = AVAssetImageGenerator(asset: AVURLAsset(url: folder.appendingPathComponent(v.name)))
+        g.maximumSize = CGSize(width: 264, height: 264)
+        g.appliesPreferredTrackTransform = true
+        // Any keyframe near it: quick, also for an hour of 4K.
+        g.requestedTimeToleranceBefore = CMTime(seconds: 10, preferredTimescale: 600)
+        g.requestedTimeToleranceAfter = CMTime(seconds: 10, preferredTimescale: 600)
+        return (g, CMTime(seconds: (take.durationSeconds ?? 0) * 0.3, preferredTimescale: 600))
+    }
+
+    nonisolated static func picture(_ take: TakeRecord) async -> CGImage? {
+        if let c = cache.object(forKey: take.folder as NSString) { return c.image }
+        guard !Task.isCancelled, let (g, time) = generator(take), let image = try? await g.image(at: time).image else { return nil }
+        cache.setObject(Held(image), forKey: take.folder as NSString)
+        return image
+    }
+
+    /// A snapshot is drawn once, before any task has run.
+    private static func forSnapshot(_ take: TakeRecord) -> CGImage? {
+        let done = DispatchSemaphore(value: 0), got = Locked<CGImage?>(nil)
+        Task.detached { let i = await picture(take); got.mutate { $0 = i }; done.signal() }
+        done.wait()
+        return got.value
     }
 }
 
@@ -375,7 +462,7 @@ struct TakeDetail: View {
                     SegmentBar(segments: segs, duration: take.durationSeconds ?? segs.last?.end ?? 1, playback: playback, scrub: scrub)
                 }
                 HStack(spacing: 8) {
-                    Text(String(format: "%03d", take.number)).font(Theme.mono(13, .medium))
+                    Text("Take \(take.number)").font(Theme.ui(13, .semibold))
                     Text(model.duration(take.durationSeconds ?? 0)).font(Theme.mono(12)).foregroundStyle(Theme.muted)
                     if let segs = segments?.segments, segs.contains(where: { $0.kind != .silence }) {
                         Theme.line.frame(width: 1, height: 16)
@@ -438,6 +525,16 @@ struct TakeDetail: View {
     @State private var currentVideo = ""
 
     var side: some View {
+        VStack(spacing: 0) {
+            PaneTitle(symbol: "text.alignleft", text: "Transcript", note: "Take \(take.number)")
+            transcriptPane
+        }
+        .frame(width: 340)
+        .background(Theme.bg)
+        .overlay(alignment: .leading) { Theme.line.frame(width: 1) }
+    }
+
+    var transcriptPane: some View {
         MaybeScroll {
             VStack(alignment: .leading, spacing: 14) {
                 if let summary {
@@ -460,7 +557,8 @@ struct TakeDetail: View {
                     TranscriptText(words: words) { t in seek(t); player.play() }
                 }
             }
-            .padding(14)
+            .padding(.horizontal, 14).padding(.bottom, 14)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .contextMenu {
             Button("Show Transcript in Finder") {
@@ -473,9 +571,6 @@ struct TakeDetail: View {
             }
             .disabled(transcript?.text.isEmpty ?? true)
         }
-        .frame(width: 340)
-        .background(Theme.panel)
-        .overlay(alignment: .leading) { Theme.line.frame(width: 1) }
     }
 
     var running: Bool { PipelineStatus.running.contains(take.pipeline ?? "") }

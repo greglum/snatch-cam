@@ -55,7 +55,7 @@ The previews in the middle are live. Speak, and check that the meter of each mic
 
 If the take went wrong, stop it with <kbd>⌥⌘B</kbd> instead, or choose Stop as Bad in the menu bar. That marks it bad and skips the transcript. Unlike <kbd>⌥⌘R</kbd>, <kbd>⌥⌘B</kbd> only works while Snatch Cam is in front.
 
-Your take is saved. Press <kbd>⌘T</kbd> to see it in Takes. Soon after, it gets a transcript and a short title. Read [Takes](takes.md) next.
+Your take is saved. Takes opens at the bottom of the window after a project's first one; later, press <kbd>⌘T</kbd>. Soon after, it gets a transcript and a short title. Read [Takes](takes.md) next.
 
 ### A countdown
 

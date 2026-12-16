@@ -208,7 +208,7 @@ struct PartRow: View {
                     Text(output.name + ".mov").font(Theme.mono(10)).foregroundStyle(Theme.faint).lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                if let r = RecordedAs(output, source: source) { r.label }
+                if let now, let r = RecordedAs(output, source: now) { r.label }
                 if !model.recording {
                     Button { showSettings = true } label: {
                         Image(systemName: "ellipsis").font(.system(size: 12, weight: .bold)).foregroundStyle(hover || showSettings ? Theme.muted : Theme.faint)

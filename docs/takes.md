@@ -4,7 +4,9 @@ Every time you record, you get a take: a folder with one file for each source. T
 
 ## Open Takes
 
-Press <kbd>⌘T</kbd>, or click the film icon in the header. Takes opens at the bottom of the main window. To give it a window of its own, click **Open in its own window** in its header. **Dock at the bottom of the main window** puts it back.
+Press <kbd>⌘T</kbd>, or click the film icon in the header. Takes opens at the bottom of the main window. To give it a window of its own, click **Open in its own window** in its header. **Dock at the bottom of the main window** puts it back. It also opens by itself after a project's first take.
+
+Your takes are on the left, newest first, each with a picture from its movie, its length and its title. Click one, or press <kbd>↑</kbd> and <kbd>↓</kbd>, to switch. What was said in the open take is on the right, under **Transcript**.
 
 The list shows every take in the project, newest first, with its title once it has one. A take with problems has an amber warning sign. Select it to read them.
 
