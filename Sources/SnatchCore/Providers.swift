@@ -718,7 +718,9 @@ public struct OpenAICompatibleTranscriber: TranscriptionProvider {
             req.httpMethod = "POST"; req.timeoutInterval = 600
             if let key { req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
             let o = try HTTP.json(try await form.send(req, name))
-            let text = o["text"] as? String ?? ""
+            guard let text = o["text"] as? String else {
+                throw SnatchError.writer("\(name): no text in response")
+            }
             var words = (o["words"] as? [[String: Any]] ?? []).compactMap { w -> Transcript.Word? in
                 guard let t = w["word"] as? String, let s = w["start"] as? Double, let e = w["end"] as? Double else { return nil }
                 return .init(text: t.trimmingCharacters(in: .whitespaces), start: s, end: e)
