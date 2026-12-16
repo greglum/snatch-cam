@@ -66,6 +66,9 @@ public enum SourceCatalog {
     }
 
     public static func cameras() -> [SourceInfo] {
+        // Set on CI: macOS's camera service sometimes never answers on GitHub's (camera-less) runners, and waiting for it
+        // holds up every test.
+        if ProcessInfo.processInfo.environment["SNATCH_NO_CAMERAS"] != nil { return [] }
         let s = AVCaptureDevice.DiscoverySession(
             deviceTypes: [.external, .builtInWideAngleCamera, .continuityCamera, .deskViewCamera],
             mediaType: .video, position: .unspecified)

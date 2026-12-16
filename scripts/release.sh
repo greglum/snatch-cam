@@ -3,7 +3,7 @@
 #
 #   scripts/release.sh --dry-run    builds and packs everything into dist/release; signs with whatever identity there
 #                                   is, notarizes nothing, publishes nothing
-#   scripts/release.sh              the real thing, from an up-to-date main whose CI is green:
+#   scripts/release.sh              the real thing, from an up-to-date main (the tests run here):
 #                                   tests → universal build → Developer ID signature → notarization → DMG → signed
 #                                   appcast → git tag → GitHub release → website
 #
@@ -37,8 +37,6 @@ if [ -z "$dry" ]; then
   git fetch -q origin main --tags
   [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || die "main is not the same as origin/main"
   ! git rev-parse -q --verify "refs/tags/$tag" >/dev/null || die "$tag already exists; raise VERSION and add its notes to CHANGELOG.md"
-  ci="$(gh run list -R "$repo" --workflow CI --commit "$(git rev-parse HEAD)" --limit 1 --json conclusion --jq '.[0].conclusion // "missing"')"
-  [ "$ci" = success ] || die "CI on this commit is: ${ci:-still running}"
   # The only identity other people's Macs accept (and an Apple Development one would publish its owner's email).
   SIGN_IDENTITY="$(security find-identity -v -p codesigning | awk -F'"' '/Developer ID Application/ {print $2; exit}')"
   [ -n "$SIGN_IDENTITY" ] || die "no Developer ID Application certificate in the Keychain (see the top of this script)"
