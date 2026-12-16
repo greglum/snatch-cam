@@ -2,6 +2,12 @@
 
 Every release, newest first. `scripts/release.sh` takes a version's notes from here: they become the GitHub release, the website's changelog and what the app shows before it updates.
 
+## 0.3.9 — 2026-12-16
+
+- **Fixed: windows with transparent corners stuttered on Intel Macs.** They are now recorded as ProRes 4444 there, which those Macs can write fast enough. The files are big. On Apple silicon they are still HEVC.
+- **Fixed: a thin line above the painted buttons** when the sharing icon is covered, mostly on displays that aren't Retina.
+- The painted buttons are in the right place on macOS 26 too. They were about a pixel off.
+
 ## 0.3.8 — 2026-12-16
 
 - **New: windows with transparent corners.** Click ⋯ next to a window and set **Corners** to **Transparent** to lay it over something else in your editor. The movie is then HEVC with alpha, in 8-bit. Not every editor reads that; DaVinci Resolve does.
