@@ -10,12 +10,13 @@ A multi-source video recorder for macOS, for people who make videos and can't af
 - Choose which audio is embedded in which movie. Every mic also gets its own WAV.
 - Files are playable at every moment, even after a crash or power cut (fragmented MOV). Audio drift is corrected onto the host clock.
 - Projects and takes with ratings and markers; transcripts and summaries (ten providers, see below, or Apple on-device); search by what was said.
+- Saves what was on the screen with each take: focused window, clicks, scrolling and pointer, for an editor or an agent to crop and zoom by.
 - Scriptable: the `snatch` CLI and an MCP server cover recording, takes, scenes, transcription and search. A few things are in one place only: markers are in the app and MCP (`add_marker`), camera-card import in the app and CLI (`snatch import`), and the projects folder in the app.
 - Built for editing in DaVinci Resolve.
 
 **[Download it](https://snatch.camera/)**: it updates itself after that.
 
-Requires macOS 26 or later, on Apple silicon or Intel. Status: early, works on the author's machine.
+Requires macOS 26 or later, on Apple silicon or Intel. Releases are signed and notarized by Apple; [what changed](CHANGELOG.md) in each.
 
 The repo has the engine (`SnatchCore`), the `snatch` CLI and MCP server, and the SwiftUI app (`SnatchCam`).
 
