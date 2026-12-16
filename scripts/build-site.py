@@ -96,9 +96,9 @@ def main():
                    "<li>Allow the camera, microphone and screen when macOS asks. Screen recording needs the app reopened once.</li>"
                    "<li>That's the last download. It checks for new versions once a day and asks before installing, never during a take.</li>")
     else:
-        download = f'<a class="button" href="{REPO}#the-app">Build it from source</a>'
+        download = f'<a class="button" href="{REPO}#building">Build it from source</a>'
         note = '<p class="small">The first download is on its way. Needs macOS 26 or later.</p>'
-        install = (f'<li>There is no download yet. Until there is, <a href="{REPO}#the-app">build it from source</a> with Xcode 26.</li>'
+        install = (f'<li>There is no download yet. Until there is, <a href="{REPO}#building">build it from source</a> with Xcode 26.</li>'
                    f'<li>To hear about the first release, choose Watch › Custom › Releases <a href="{REPO}">on GitHub</a>.</li>')
     about = "A Mac recorder that captures every screen, camera and mic at once, each to its own synced file."
     def write(name, title, description, body):
