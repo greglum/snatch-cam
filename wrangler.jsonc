@@ -1,0 +1,11 @@
+// https://snatch.camera/ — static files built by scripts/build-site.py. Deploy with scripts/deploy-site.sh.
+{
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "snatch-camera",
+  "account_id": "1ce2ff3c44486eee64a00ddf867de4e0",
+  "main": "site-worker.js",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./dist/site", "binding": "ASSETS", "run_worker_first": ["/", "/walkthrough.mp4"], "html_handling": "auto-trailing-slash", "not_found_handling": "none" },
+  "routes": [{ "pattern": "snatch.camera", "custom_domain": true }],
+  "workers_dev": false
+}

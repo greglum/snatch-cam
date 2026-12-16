@@ -42,7 +42,7 @@ extension AppModel {
 
 /// What is counted and the switch for it, on the sheet everyone sees at first launch. Nothing is sent before that.
 struct UsageNotice: View {
-    static let policy = URL(string: "https://wesbos.github.io/snatch-cam/privacy.html")!
+    static let policy = URL(string: "https://snatch.camera/privacy.html")!
     @State private var on = Telemetry.usageOn
     var body: some View {
         HStack(spacing: 12) {

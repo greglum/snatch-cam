@@ -10,5 +10,5 @@ The first release you can download. It updates itself from here on.
 - **Monitoring off closes your devices.** The eye in the header (`⌘\`) now releases every camera, mic and screen while you are not recording, so the camera light goes out. Record still works.
 - **Which monitor is this?** Hover a display in the sidebar and a red outline shows around it.
 - **The Dock icon gets a red dot while recording**, and the idle menu bar icon no longer looks like a record light.
-- **Usage statistics, with a switch.** Snatch Cam counts opens, takes and the features used, under a random ID: never names, recordings or transcripts. The first launch says so, with a switch, before any are sent; Settings › Privacy has it too. [What is sent](https://wesbos.github.io/snatch-cam/privacy.html).
+- **Usage statistics, with a switch.** Snatch Cam counts opens, takes and the features used, under a random ID: never names, recordings or transcripts. The first launch says so, with a switch, before any are sent; Settings › Privacy has it too. [What is sent](https://snatch.camera/privacy.html).
 - **Runs on Intel Macs too**, with screen capture falling back to 8-bit where 10-bit isn't available.

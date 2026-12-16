@@ -5,7 +5,7 @@
 #                                   is, notarizes nothing, publishes nothing
 #   scripts/release.sh              the real thing, from an up-to-date main whose CI is green:
 #                                   tests → universal build → Developer ID signature → notarization → DMG → signed
-#                                   appcast → git tag → GitHub release (which also rebuilds the website)
+#                                   appcast → git tag → GitHub release → website
 #
 # Needs, once per Mac:
 #   - a "Developer ID Application" certificate (Xcode › Settings › Accounts › Manage Certificates › +)
@@ -77,7 +77,7 @@ fi
 
 step "Appcast"
 .build/artifacts/sparkle/Sparkle/bin/generate_appcast --account snatch-cam --download-url-prefix "$downloads" --embed-release-notes \
-  --maximum-deltas 0 --link "https://wesbos.github.io/snatch-cam/" "$out/feed"
+  --maximum-deltas 0 --link "https://snatch.camera/" "$out/feed"
 grep -q 'sparkle:edSignature' "$out/feed/appcast.xml" || die "the appcast has no signature"
 (cd "$out/feed" && shasum -a 256 Snatch-Cam.dmg | tee SHA256SUMS)
 
@@ -96,4 +96,6 @@ check="$stage/check"; mkdir "$check"
 curl -fsSL -o "$check/Snatch-Cam.dmg" "https://github.com/$repo/releases/latest/download/Snatch-Cam.dmg"
 curl -fsSL -o "$check/appcast.xml" "https://github.com/$repo/releases/latest/download/appcast.xml"
 cmp "$check/Snatch-Cam.dmg" "$dmg"; cmp "$check/appcast.xml" "$out/feed/appcast.xml"
+step "Website"
+scripts/deploy-site.sh || echo "the release is out, but the website still shows the old version: run scripts/deploy-site.sh" >&2
 echo "released: https://github.com/$repo/releases/tag/$tag"

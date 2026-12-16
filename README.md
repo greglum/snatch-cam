@@ -11,7 +11,7 @@ A multi-source video recorder for macOS, for people who make videos and can't af
 - Scriptable: the `snatch` CLI and an MCP server cover recording, takes, scenes, transcription and search. A few things are in one place only: markers are in the app and MCP (`add_marker`), camera-card import in the app and CLI (`snatch import`), and the projects folder in the app.
 - Built for editing in DaVinci Resolve.
 
-**[Download it](https://wesbos.github.io/snatch-cam/)**: it updates itself after that.
+**[Download it](https://snatch.camera/)**: it updates itself after that.
 
 Requires macOS 26 or later, on Apple silicon or Intel. Status: early, works on the author's machine.
 
@@ -260,9 +260,9 @@ Before anything is sent, home-folder paths, volume and device names, the user an
 ## Releases
 
 1. Raise `VERSION`, and add its notes to the top of `CHANGELOG.md` (`## 0.3.1 — 2026-12-20`). Merge to `main` and let CI pass.
-2. Run `scripts/release.sh`. It runs the tests, builds for Apple silicon and Intel, signs, notarizes, makes the DMG and the signed update feed, tags, and publishes the GitHub release. Installed copies offer the update within a day, and the website follows by itself.
+2. Run `scripts/release.sh`. It runs the tests, builds for Apple silicon and Intel, signs, notarizes, makes the DMG and the signed update feed, tags, and publishes the GitHub release. Installed copies offer the update within a day. It also updates [snatch.camera](https://snatch.camera/).
 
-`scripts/release.sh --dry-run` does the build and packing and publishes nothing. What a Mac needs before its first release is listed at the top of the script. The website is `site/` plus `CHANGELOG.md`, built by `scripts/build-site.py`.
+`scripts/release.sh --dry-run` does the build and packing and publishes nothing. What a Mac needs before its first release is listed at the top of the script. The website is `site/` plus `CHANGELOG.md`, built by `scripts/build-site.py` and put on Cloudflare by `scripts/deploy-site.sh` (run that after changing the site).
 
 ## License
 

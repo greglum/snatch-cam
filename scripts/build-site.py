@@ -19,13 +19,14 @@ PAGE = """<!DOCTYPE html>
 <meta name="description" content="{description}">
 <meta property="og:title" content="{title}">
 <meta property="og:description" content="{description}">
-<meta property="og:image" content="https://wesbos.github.io/snatch-cam/icon.png">
+<meta property="og:image" content="https://snatch.camera/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="icon.png">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header class="wrap top"><a class="home" href="./"><img src="icon.png" alt="" width="40" height="40">Snatch Cam</a>
-<a href="./#install">Install</a><a href="changelog.html">Changelog</a><a href="{repo}">GitHub</a></header>
+<header class="bar"><div class="wrap top"><a class="home" href="./"><img src="icon.png" alt="" width="48" height="48"><span>Snatch Cam<small>// Rec</small></span></a>
+<a href="changelog.html">Changelog</a><a href="{repo}">GitHub</a><a class="hazard" href="./#install"><span>Get the app</span></a></div></header>
 <main>{body}</main>
 <footer><div class="wrap"><span class="by">Made by <a href="https://wesbos.com">Wes Bos</a></span><a href="privacy.html">Privacy</a><a href="{repo}/issues">Report a problem</a><a href="{repo}/releases">All versions</a></div></footer>
 </body>
@@ -70,23 +71,26 @@ def main():
 
     out = ROOT / "dist" / "site"
     shutil.rmtree(out, ignore_errors=True); out.mkdir(parents=True)
-    shutil.copy(ROOT / "site" / "style.css", out)
-    for icon in ("icon.png", "icon.webp"): shutil.copy(ROOT / "site" / icon, out)
+    for f in (ROOT / "site").iterdir():
+        if f.is_dir(): shutil.copytree(f, out / f.name)
+        elif f.suffix != ".html": shutil.copy(f, out)
 
     if version:
-        download = f'<a class="button" href="{DMG}">Download for Mac</a><span class="small">Version {version}. Needs macOS 26 or later, on Apple silicon or Intel.</span>'
+        download = f'<a class="button" href="{DMG}">Download for Mac</a>'
+        note = f'<p class="small">Version {version}. Needs macOS 26 or later, on Apple silicon or Intel.</p>'
         install = (f'<li><a href="{DMG}">Download Snatch Cam</a> and open the file.</li><li>Drag Snatch Cam onto Applications, then open it from there.</li>'
                    "<li>Allow the camera, microphone and screen when macOS asks. Screen recording needs the app reopened once.</li>"
                    "<li>That's the last download. It checks for new versions once a day and asks before installing, never during a take.</li>")
     else:
-        download = f'<a class="button" href="{REPO}#the-app">Build it from source</a><span class="small">The first download is on its way. Needs macOS 26 or later.</span>'
+        download = f'<a class="button" href="{REPO}#the-app">Build it from source</a>'
+        note = '<p class="small">The first download is on its way. Needs macOS 26 or later.</p>'
         install = (f'<li>There is no download yet. Until there is, <a href="{REPO}#the-app">build it from source</a> with Xcode 26.</li>'
                    f'<li>To hear about the first release, choose Watch › Custom › Releases <a href="{REPO}">on GitHub</a>.</li>')
     about = "A Mac recorder that captures every screen, camera and mic at once, each to its own synced file."
     def write(name, title, description, body):
         (out / name).write_text(PAGE.format(title=title, description=description, body=body, repo=REPO))
     write("index.html", "Snatch Cam: record every screen, camera and mic at once", about,
-          (ROOT / "site/index.html").read_text().replace("{{download}}", download).replace("{{install}}", install))
+          (ROOT / "site/index.html").read_text().replace("{{download}}", download).replace("{{note}}", note).replace("{{install}}", install))
     write("privacy.html", "Privacy · Snatch Cam", "What Snatch Cam sends, and how to switch it off.", f'<div class="wrap">{(ROOT / "site/privacy.html").read_text()}</div>')
 
     # Only versions people can get: notes for the next one are in the file before it is out.
