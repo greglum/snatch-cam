@@ -85,7 +85,6 @@ footer .wrap { display: flex; flex-wrap: wrap; gap: .5rem 2rem; padding-block: 1
 kbd { font: .8em var(--mono); padding: .05rem .35rem; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: .3rem; background: var(--panel); white-space: nowrap; }
 .doc .next { margin-top: 3rem; padding-top: 1.25rem; border-top: 1px solid var(--line); font-weight: 700; text-transform: uppercase; }
 .doc .next a { text-decoration: none; color: var(--tape); } .doc .next a::after { content: " →"; }
-.pages { list-style: none; padding: 0 !important; } .pages li { margin-bottom: 1rem; } .pages a { font-weight: 700; text-transform: uppercase; } .pages span { display: block; color: #cfd1cb; }
 
 @media (max-width: 52rem) {
   .top { gap: .5rem 1.1rem; font-size: 1.0625rem; } .top .home { font-size: 1.4rem; } .top .home small, .top .hazard { display: none; } .top img { width: 2.5rem; height: 2.5rem; }

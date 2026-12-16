@@ -1,28 +1,28 @@
 #!/usr/bin/env python3
-"""Builds the website into dist/site from site/ and CHANGELOG.md.
+"""Builds the website into dist/site from site/, docs/ and CHANGELOG.md.
 usage: build-site.py [--release VERSION | --no-release]
 
 Without an option it asks GitHub what the latest release is: until there is one, the page offers no download.
 """
 import html, json, os, pathlib, re, shutil, sys, urllib.error, urllib.request
-import changelog
+import changelog, md
 
 ROOT = pathlib.Path(__file__).parent.parent
 REPO = "https://github.com/wesbos/snatch-cam"
 DMG = f"{REPO}/releases/latest/download/Snatch-Cam.dmg"
-# The docs, in reading order: site/docs/NAME.html (a fragment that starts with its <h1>), its menu label and the
-# description that search engines and link previews show. The app's Help menu opens /docs/.
+# The docs (docs/NAME.md), in reading order, with the name each has in the docs menu. A page's title is its # heading,
+# and its description (for search engines and link previews) the paragraph under that. The app's Help menu opens /docs/.
 DOCS = [
-    ("index", "Overview", "How to record with Snatch Cam, one task at a time."),
-    ("getting-started", "Getting started", "Install Snatch Cam, allow it to record, and make your first take."),
-    ("sources", "Sources", "Record displays, windows, areas, cameras, mics and system audio, and choose which audio goes in which movie."),
-    ("takes", "Takes", "What is in a take's folder, and how to rate, mark, search and play takes."),
-    ("transcripts", "Transcripts and titles", "How takes are transcribed, titled and split into attempts, and which services can do it."),
-    ("importing", "Importing footage", "Bring in clips from an Insta360 or another camera's card, synced to your takes by sound."),
-    ("editing", "Editing the files", "Timecode, sync and frame rates: using Snatch Cam's files in DaVinci Resolve and other editors."),
-    ("cli", "The snatch command", "Record, list takes, transcribe and search from the terminal with the snatch command."),
-    ("agents", "Agents (MCP)", "Let Claude Code and other AI agents run Snatch Cam over MCP, and the tools they get."),
-    ("troubleshooting", "Troubleshooting", "Fixes for permissions, silent mics and cameras, and takes that were cut off."),
+    ("index", "Overview"),
+    ("getting-started", "Getting started"),
+    ("sources", "Sources"),
+    ("takes", "Takes"),
+    ("transcripts", "Transcripts and titles"),
+    ("importing", "Importing footage"),
+    ("editing", "Editing the files"),
+    ("cli", "The snatch command"),
+    ("agents", "Agents (MCP)"),
+    ("troubleshooting", "Troubleshooting"),
 ]
 PAGE = """<!DOCTYPE html>
 <html lang="en">
@@ -59,23 +59,6 @@ def latest():
             return None
         raise
 
-def inline(s):
-    s = html.escape(s, quote=False)
-    s = re.sub(r"`([^`]+)`", r"<code>\1</code>", s)
-    s = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", s)
-    return re.sub(r"\[([^\]]+)\]\((https?://[^)\s]+)\)", r'<a href="\2">\1</a>', s)
-
-def markdown(text):
-    """The little that the changelog uses: paragraphs and one-level lists."""
-    out = []
-    for block in re.split(r"\n\s*\n", text):
-        lines = block.splitlines()
-        if lines and all(l.startswith("- ") for l in lines):
-            out.append("<ul>" + "".join(f"<li>{inline(l[2:])}</li>" for l in lines) + "</ul>")
-        else:
-            out.append(f"<p>{inline(' '.join(lines))}</p>")
-    return "\n".join(out)
-
 def main():
     args = sys.argv[1:]
     if args[:1] == ["--release"] and len(args) == 2: version = args[1]
@@ -86,7 +69,7 @@ def main():
     out = ROOT / "dist" / "site"
     shutil.rmtree(out, ignore_errors=True); out.mkdir(parents=True)
     for f in (ROOT / "site").iterdir():
-        if f.is_dir(): shutil.copytree(f, out / f.name, ignore=shutil.ignore_patterns("*.html"))
+        if f.is_dir(): shutil.copytree(f, out / f.name)
         elif f.suffix != ".html": shutil.copy(f, out)
 
     if version:
@@ -111,21 +94,25 @@ def main():
     # Only versions people can get: notes for the next one are in the file before it is out.
     num = lambda v: tuple(map(int, v.split(".")))
     shown = [r for r in changelog.versions((ROOT / "CHANGELOG.md").read_text()) if version and num(r[0]) <= num(version)]
-    body = "".join(f'<h2 id="v{v}">{v}{f"<time>{d}</time>" if d else ""}</h2>{markdown(b)}' for v, d, b in shown) or "<p>No releases yet.</p>"
+    body = "".join(f'<h2 id="v{v}">{v}{f"<time>{d}</time>" if d else ""}</h2>{md.to_html(b)}' for v, d, b in shown) or "<p>No releases yet.</p>"
     write("changelog.html", "Changelog · Snatch Cam", "Every Snatch Cam release.", f'<div class="wrap"><article class="doc"><h1>Changelog</h1>{body}</article></div>')
 
     # Each doc gets the list of all of them beside it, and a link on to the next one.
     href = lambda name: "/docs/" if name == "index" else f"/docs/{name}.html"
     current = ' aria-current="page"'
-    pages = '<ul class="pages">' + "".join(f'<li><a href="{href(n)}">{l}</a><span>{d}</span></li>' for n, l, d in DOCS[1:]) + "</ul>"
-    for i, (name, label, description) in enumerate(DOCS):
-        menu = "".join(f'<li><a href="{href(n)}"{current if n == name else ""}>{l}</a></li>' for n, l, _ in DOCS)
+    found = sorted(f.stem for f in (ROOT / "docs").glob("*.md"))
+    if found != sorted(n for n, _ in DOCS): sys.exit(f"docs/ has {found}, but DOCS in build-site.py lists {sorted(n for n, _ in DOCS)}")
+    overview = (ROOT / "docs/index.md").read_text()
+    if missing := [n for n, _ in DOCS[1:] if f"({n}.md)" not in overview]: sys.exit(f"docs/index.md does not link to {missing}")
+    for i, (name, label) in enumerate(DOCS):
+        text = (ROOT / "docs" / f"{name}.md").read_text()
+        menu = "".join(f'<li><a href="{href(n)}"{current if n == name else ""}>{l}</a></li>' for n, l in DOCS)
         after = DOCS[i + 1] if i + 1 < len(DOCS) else None
         pager = f'<p class="next"><a href="{href(after[0])}">Next: {after[1]}</a></p>' if after else ""
-        title = "Docs · Snatch Cam" if name == "index" else f"{label} · Snatch Cam docs"
-        write(f"docs/{name}.html", title, description,
+        title = "Docs · Snatch Cam" if name == "index" else f"{md.title(text)} · Snatch Cam docs"
+        write(f"docs/{name}.html", html.escape(title), html.escape(md.lead(text)),
               f'<div class="wrap docs"><nav class="toc" aria-label="Docs"><ul>{menu}</ul></nav>'
-              f'<article class="doc">{(ROOT / "site/docs" / f"{name}.html").read_text().replace("{{pages}}", pages)}{pager}</article></div>')
+              f'<article class="doc">{md.to_html(text, lead=True)}{pager}</article></div>')
     print(f"built dist/site ({'version ' + version if version else 'no release yet'})")
 
 main()

@@ -14,7 +14,7 @@ A multi-source video recorder for macOS, for people who make videos and can't af
 
 **[Download it](https://snatch.camera/)**: it updates itself after that. Requires macOS 26 or later, on Apple silicon or Intel.
 
-**[Read the docs](https://snatch.camera/docs/)** to learn how to use it: [getting started](https://snatch.camera/docs/getting-started.html), [sources](https://snatch.camera/docs/sources.html), [takes](https://snatch.camera/docs/takes.html), [transcripts](https://snatch.camera/docs/transcripts.html), [importing footage](https://snatch.camera/docs/importing.html), [editing the files](https://snatch.camera/docs/editing.html), [the `snatch` command](https://snatch.camera/docs/cli.html), [agents (MCP)](https://snatch.camera/docs/agents.html) and [troubleshooting](https://snatch.camera/docs/troubleshooting.html).
+**[Read the docs](https://snatch.camera/docs/)** (or [`docs/`](docs/) here) to learn how to use it: [getting started](https://snatch.camera/docs/getting-started.html), [sources](https://snatch.camera/docs/sources.html), [takes](https://snatch.camera/docs/takes.html), [transcripts](https://snatch.camera/docs/transcripts.html), [importing footage](https://snatch.camera/docs/importing.html), [editing the files](https://snatch.camera/docs/editing.html), [the `snatch` command](https://snatch.camera/docs/cli.html), [agents (MCP)](https://snatch.camera/docs/agents.html) and [troubleshooting](https://snatch.camera/docs/troubleshooting.html).
 
 The rest of this file is for working on Snatch Cam itself.
 
@@ -91,9 +91,11 @@ Before anything is sent, home-folder paths, volume and device names, the user an
 
 ## The website and docs
 
-[snatch.camera](https://snatch.camera/) is `site/` plus `CHANGELOG.md`, built into `dist/site` by `scripts/build-site.py` and put on Cloudflare by `scripts/deploy-site.sh` (run that after changing the site; `scripts/release.sh` runs it too). There is no other build step: the pages are plain HTML.
+[snatch.camera](https://snatch.camera/) is `site/` (plain HTML and CSS), `docs/` and `CHANGELOG.md`, built into `dist/site` by `scripts/build-site.py` and put on Cloudflare by `scripts/deploy-site.sh` (run that after changing any of them; `scripts/release.sh` runs it too). The build needs only Python: no packages.
 
-The docs are `site/docs/*.html`: each file is the inside of one page, starting at its `<h1>`. `build-site.py` wraps it in the site's header and footer, adds the list of pages and the link to the next, and lists the pages in `DOCS`, in reading order. To add a page, write its file and add it to `DOCS`. To preview, run `python3 scripts/build-site.py --no-release` and serve `dist/site` (for example `python3 -m http.server -d dist/site`).
+The docs are the Markdown files in [`docs/`](docs/), which also read well here on GitHub. `build-site.py` turns each into a page with the site's header and footer, the list of pages beside it and a link to the next. `scripts/md.py` does the converting (the changelog uses it too). It handles the Markdown the docs use: headings, paragraphs, lists, `>` notes, code blocks, tables, and inline `code`, **bold**, *italic*, links and `<kbd>`. Link to another page as `cli.md` and to the rest of the site as `https://snatch.camera/…`: those work on GitHub and on the site alike.
+
+`DOCS` in `build-site.py` sets the order of the pages and their names in the menu. To add a page, write `docs/NAME.md`, starting with its `#` heading and a one-paragraph introduction, then add it to `DOCS` and link it from `docs/index.md`. The build stops if a page is missing from either. To preview, run `python3 scripts/build-site.py --no-release` and serve `dist/site` (for example `python3 -m http.server -d dist/site`).
 
 The docs are where how to use the app is written down: when a change does something people will notice, change the page that describes it in the same pull request. The app's Help menu opens https://snatch.camera/docs/.
 
