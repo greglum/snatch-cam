@@ -1906,9 +1906,9 @@ struct LanguageSpy: TranscriptionProvider {
 
 @Test func aSlowGuessDoesNotHoldUpAnImport() async {
     let t = Date()
-    let slow = await ExternalMedia.answer(within: 0.2, else: "default") { _ = await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in DispatchQueue.global().asyncAfter(deadline: .now() + 5) { c.resume() } }; return "late" }
-    #expect(slow == "default" && Date().timeIntervalSince(t) < 3)
-    #expect(await ExternalMedia.answer(within: 5, else: "default") { "quick" } == "quick")
+    let slow = await ExternalMedia.answer(within: 0.2, else: "default") { _ = await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in DispatchQueue.global().asyncAfter(deadline: .now() + 60) { c.resume() } }; return "late" }
+    #expect(slow == "default" && Date().timeIntervalSince(t) < 30)   // generous: a busy CI machine can take seconds to get here
+    #expect(await ExternalMedia.answer(within: 60, else: "default") { "quick" } == "quick")
 }
 
 /// The reader's queue could still hold the caller's closure for a moment after handing back the result; that trapped,

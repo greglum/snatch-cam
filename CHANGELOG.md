@@ -2,6 +2,10 @@
 
 Every release, newest first. `scripts/release.sh` takes a version's notes from here: they become the GitHub release, the website's changelog and what the app shows before it updates.
 
+## 0.3.1 — 2026-12-15
+
+- **Help when Screen Recording is on but doesn't work.** If you ran an older build of Snatch Cam, macOS can show it as allowed in System Settings and still refuse it. The Permissions window now says how to fix that.
+
 ## 0.3.0 — 2026-12-15
 
 The first release you can download. It updates itself from here on.

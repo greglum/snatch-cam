@@ -183,12 +183,13 @@ struct PermissionsView: View {
                 Button("Open Settings") { p.openSettings() }.controlSize(.small)
             }
         }
-        .padding(.horizontal, 18).frame(height: 52)
+        .padding(.horizontal, 18).padding(.vertical, 8).frame(minHeight: 52)
     }
 
     private func caption(_ p: Permission, _ s: Permission.Status) -> String {
         switch s {
-        case .denied: p == .screen ? "Not allowed — turn on in Settings, then reopen" : "Not allowed — turn on in Settings"
+        // An approval given to a build with another signature still shows as on in Settings, but no longer counts.
+        case .denied: p == .screen ? "Not allowed — turn on in Settings, then reopen.\nAlready on there? Remove Snatch Cam with the − button, then add it again." : "Not allowed — turn on in Settings"
         case .unknown: "Asked — if takes have silent system audio, check Settings"
         default: p.detail
         }
