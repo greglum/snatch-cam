@@ -306,6 +306,7 @@ public final class MCPServer: @unchecked Sendable {
                 "screen_mbps": ["type": "integer"], "camera_mbps": ["type": "integer"],
                 "screen_bit_depth": ["type": "integer", "enum": [8, 10]],
                 "window_transparent": ["type": "boolean", "description": "Windows: keep the rounded corners transparent in the movie (HEVC with alpha, always 8-bit). Default false: black corners."],
+                "window_cover_icon": ["type": "boolean", "description": "Windows: paint the window's close, minimise and zoom buttons back over the sharing icon macOS draws there. Default false."],
                 "camera_codec": ["type": "string", "enum": ["hevc", "h264", "proresProxy", "proresLT"]],
                 "screen_name": ["type": "string", "description": "Renames the first display, area or window output."],
                 "camera_name": ["type": "string", "description": "Renames the first camera's output (default TALKING HEAD)."],

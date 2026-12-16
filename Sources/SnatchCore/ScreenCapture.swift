@@ -16,6 +16,8 @@ public struct ScreenCaptureStats: Codable, Sendable {
     /// 10, or 8 when 10 was asked for and ScreenCaptureKit would not start with it (it refuses 10-bit on some Macs
     /// and displays, such as an Intel MacBook Pro driving an SDR monitor). nil in reports from before this was kept.
     public var bitDepth: Int?
+    /// Frames in which the sharing icon was covered. nil when that wasn't asked for.
+    public var iconsCovered: Int?
 }
 
 /// Captures one display, an area of it, or one window with ScreenCaptureKit and turns its change-driven frames into a constant frame rate.
@@ -114,8 +116,12 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @u
     /// Whether what is see-through in a window (its rounded corners) stays so. Always 8-bit: the 10-bit format has
     /// two bits for it, which would make the corners jagged.
     public let alpha: Bool
-    public init(_ target: Target, width: Int, height: Int, fps: Int32 = 60, ntsc: Bool = false, tenBit: Bool = true, alpha: Bool = false, excludeSelf: Bool = false) {
+    /// Windows: paints the buttons back where macOS draws its sharing icon. `queue` only.
+    private let iconCover: SharingIconCover?
+    public init(_ target: Target, width: Int, height: Int, fps: Int32 = 60, ntsc: Bool = false, tenBit: Bool = true, alpha: Bool = false, coverIcon: Bool = false, excludeSelf: Bool = false) {
         self.alpha = alpha
+        iconCover = coverIcon ? SharingIconCover() : nil
+        if coverIcon { _stats.mutate { $0.iconsCovered = 0 } }
         self.target = target; self.width = width; self.height = height; self.fps = fps; self.excludeSelf = excludeSelf; self.tenBit = tenBit && !alpha && Self.canKeepUpInTenBit
         frameDuration = ntsc ? CMTime(value: 1001, timescale: fps * 1000) : CMTime(value: 1, timescale: fps)
     }
@@ -140,7 +146,7 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @u
         cfg.minimumFrameInterval = CMTime(value: 1, timescale: fps)
         // RGB for 10-bit: ScreenCaptureKit's 10-bit YUV is always encoded with the Rec. 601 matrix, whatever `colorMatrix`
         // says (macOS 27), which turned pure red orange and green dull. The encoder converts it, to the matrix the file names.
-        cfg.pixelFormat = alpha ? kCVPixelFormatType_32BGRA : tenBit ? kCVPixelFormatType_ARGB2101010LEPacked : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        cfg.pixelFormat = tenBit ? kCVPixelFormatType_ARGB2101010LEPacked : alpha || iconCover != nil ? kCVPixelFormatType_32BGRA : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
         cfg.colorMatrix = CGDisplayStream.yCbCrMatrix_ITU_R_709_2
         // Not itur_709: macOS writes that with a gamma of about 2.4 and plays a Rec. 709 file back at about 1.96, so greys
         // came out too light (128 was shown as 146). sRGB has one curve, and its values are the ones on the screen.
@@ -182,7 +188,14 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @u
         _stats.mutate { $0.framesDelivered += 1 }
         _firstFrameAt.mutate { if $0 == nil { $0 = HostClock.now() } }
         Self.label(pb)
-        let frame = copyOut(pb) ?? pb
+        let copy = copyOut(pb)
+        if let iconCover {
+            // Without a copy there is nothing to paint on (the original is ScreenCaptureKit's): the last picture stays.
+            guard let copy else { return }
+            let scale = (infos.first?[.scaleFactor] as? Double ?? 1) * (infos.first?[.contentScale] as? Double ?? 1)
+            if iconCover.cover(copy, pixelsPerPoint: scale) { _stats.mutate { $0.iconsCovered = ($0.iconsCovered ?? 0) + 1 } }
+        }
+        let frame = copy ?? pb
         _latestPublic.mutate { $0 = frame }
         // Slots strictly before this frame's time get the previous image.
         emit(upTo: sb.presentationTimeStamp - CMTime(value: 1, timescale: 1_000_000))

@@ -20,6 +20,8 @@ public struct TakeConfig: Sendable {
         public var tenBit = true
         /// Windows: what is see-through (the rounded corners) stays so in the movie.
         public var transparent = false
+        /// Windows: the buttons are painted back where macOS draws its sharing icon.
+        public var coverIcon = false
         /// Names of the audio outputs embedded as tracks in this movie, in order.
         public var audio: [String] = []
         public init(name: String, source: SourceInfo) { self.name = name; self.source = source }
@@ -289,7 +291,7 @@ public final class TakeSession: @unchecked Sendable {
                 target = .display(id, area: area)
             }
             let (w, h) = v.size ?? Scene.encodedSize(native: native, maxLongEdge: v.maxLongEdge)
-            let s = ScreenCapture(target, width: w, height: h, fps: v.fps, ntsc: ntsc, tenBit: v.tenBit, alpha: v.transparent, excludeSelf: config.hideSelf)
+            let s = ScreenCapture(target, width: w, height: h, fps: v.fps, ntsc: ntsc, tenBit: v.tenBit, alpha: v.transparent, coverIcon: v.coverIcon, excludeSelf: config.hideSelf)
             c.screens.append(Screen(name: v.name, capture: s, size: (w, h)))
             try await s.start()
         }
@@ -598,6 +600,7 @@ public final class TakeSession: @unchecked Sendable {
             if var s = c.screens.first(where: { $0.name == v.name })?.capture.stats {
                 let b = base.screens[v.name] ?? ScreenCaptureStats()
                 s.framesDelivered -= b.framesDelivered; s.copyPoolExhausted -= b.copyPoolExhausted
+                if let covered = s.iconsCovered { s.iconsCovered = covered - (b.iconsCovered ?? 0) }
                 r.screen = s
             }
             if var cs = c.cameras[v.name]?.cameraStats {
