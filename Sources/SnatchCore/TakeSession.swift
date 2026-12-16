@@ -18,6 +18,8 @@ public struct TakeConfig: Sendable {
         /// 3840×2560, which encoded cleanly in every test with the camera running.
         public var maxLongEdge: Int? = 3840
         public var tenBit = true
+        /// Windows: what is see-through (the rounded corners) stays so in the movie.
+        public var transparent = false
         /// Names of the audio outputs embedded as tracks in this movie, in order.
         public var audio: [String] = []
         public init(name: String, source: SourceInfo) { self.name = name; self.source = source }
@@ -287,7 +289,7 @@ public final class TakeSession: @unchecked Sendable {
                 target = .display(id, area: area)
             }
             let (w, h) = v.size ?? Scene.encodedSize(native: native, maxLongEdge: v.maxLongEdge)
-            let s = ScreenCapture(target, width: w, height: h, fps: v.fps, ntsc: ntsc, tenBit: v.tenBit, excludeSelf: config.hideSelf)
+            let s = ScreenCapture(target, width: w, height: h, fps: v.fps, ntsc: ntsc, tenBit: v.tenBit, alpha: v.transparent, excludeSelf: config.hideSelf)
             c.screens.append(Screen(name: v.name, capture: s, size: (w, h)))
             try await s.start()
         }
@@ -381,6 +383,7 @@ public final class TakeSession: @unchecked Sendable {
                     spec = VideoSpec(width: s.size.0, height: s.size.1, fps: screenNTSC ? Double(v.fps) * 1000 / 1001 : Double(v.fps),
                                      bitrate: v.bitrate, tenBit: s.capture.tenBit)
                     spec.sRGB = true
+                    spec.alpha = s.capture.alpha
                 } else { continue }
                 spec.codec = v.codec
                 specs.append((v, spec))

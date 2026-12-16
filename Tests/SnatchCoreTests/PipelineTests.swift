@@ -229,6 +229,37 @@ private func shown(_ frame: CVPixelBuffer, tenBit: Bool) async throws -> (pixel:
     #expect(zip(r.pixel, [200, 80, 40]).allSatisfy { abs($0 - $1) <= 3 }, "\(r.pixel)")
 }
 
+/// A window's rounded corners: see-through, half see-through at the edge, and the colours next to them as they were.
+@Test func aTransparentWindowStaysTransparent() async throws {
+    var pb: CVPixelBuffer?
+    CVPixelBufferCreate(nil, 320, 240, kCVPixelFormatType_32BGRA, [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &pb)
+    let frame = try #require(pb)
+    CVPixelBufferLockBaseAddress(frame, [])
+    let row = CVPixelBufferGetBytesPerRow(frame), px = CVPixelBufferGetBaseAddress(frame)!.assumingMemoryBound(to: UInt8.self)
+    // Left to right: nothing, orange at half (premultiplied, as ScreenCaptureKit gives it), orange.
+    let columns: [[UInt8]] = [[0, 0, 0, 0], [20, 40, 100, 128], [40, 80, 200, 255]]
+    for y in 0..<240 { for x in 0..<320 { for c in 0..<4 { px[y * row + x * 4 + c] = columns[min(2, x / 107)][c] } } }
+    CVPixelBufferUnlockBaseAddress(frame, [])
+    ScreenCapture.label(frame)
+
+    let url = tempDir().appendingPathComponent("SAFARI.mov"), o = origin(hour: 10)
+    var spec = VideoSpec(width: 320, height: 240, fps: 30, bitrate: 10_000_000, tenBit: true)
+    spec.sRGB = true; spec.alpha = true
+    let w = try VideoFileWriter(url: url, spec: spec, audioTracks: [], origin: o)
+    for i in 0..<30 { w.appendVideo(frame, at: o.host + CMTime(value: CMTimeValue(i), timescale: 30)) }
+    let stats = try await w.finish(at: o.host + CMTime(value: 1, timescale: 1))
+    #expect(stats.failure == nil && stats.framesWritten == 30)
+
+    let image = try await AVAssetImageGenerator(asset: AVURLAsset(url: url)).image(at: CMTime(value: 1, timescale: 2)).image
+    var out = [UInt8](repeating: 0, count: 320 * 240 * 4)
+    let ctx = try #require(CGContext(data: &out, width: 320, height: 240, bitsPerComponent: 8, bytesPerRow: 1280, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    ctx.draw(image, in: CGRect(x: 0, y: 0, width: 320, height: 240))
+    for (x, rgba) in [(50, [0, 0, 0, 0]), (160, [100, 40, 20, 128]), (270, [200, 80, 40, 255])] {
+        let got = out[(120 * 1280 + x * 4)..<(120 * 1280 + x * 4 + 4)].map(Int.init)
+        #expect(zip(got, rgba).allSatisfy { abs($0 - $1) <= 4 }, "\(x): \(got)")
+    }
+}
+
 /// AVAssetWriter fails for good on a frame that is not later than the one before: one from a flaky camera cost the rest.
 @Test func aRepeatedFrameTimeDoesNotEndTheMovie() async throws {
     let url = tempDir().appendingPathComponent("CAM.mov"), o = origin(hour: 10), frame = grayFrame(320, 240)

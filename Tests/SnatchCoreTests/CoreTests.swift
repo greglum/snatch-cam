@@ -2069,6 +2069,25 @@ private func screen(_ id: String, _ name: String, _ detail: String) -> SourceInf
     #expect(a.fitted(to: (640, 480)) == ScreenArea(x: 0, y: 0, width: 640, height: 480))
 }
 
+@Test func onlyAWindowInHEVCKeepsItsTransparency() throws {
+    let w = window("10", "Safari", "Docs"), d = screen("1", "BenQ", "3840×2560")
+    var s = Scene()
+    #expect(throws: SnatchError.self) { try s.apply(["window_transparent": true], catalog: [w, d]) }   // no window
+    try s.apply(["window": "Docs", "display": "BenQ"], catalog: [w, d])
+    let before = s.fingerprint
+    #expect(!String(decoding: before, as: UTF8.self).contains("transparent"))   // projects saved before this look the same
+    try s.apply(["window_transparent": true], catalog: [w, d])
+    #expect(s.fingerprint != before)   // monitoring opens the window again
+    #expect(s.outputs(.window)[0].keepsTransparency && !s.outputs(.display)[0].transparent)
+    let saved = try JSONDecoder().decode(Scene.self, from: JSONEncoder().encode(s))
+    #expect(saved.outputs(.window)[0].keepsTransparency)
+    func recorded(_ s: Scene) throws -> [Bool] { try s.makeConfig(folder: tempDir(), catalog: [w, d]).0.videos.filter { $0.source.kind == .window }.map(\.transparent) }
+    #expect(try recorded(saved) == [true])
+    try s.apply(["screen_codec": "h264"], catalog: [w, d])
+    #expect(try recorded(s) == [false])
+    #expect(throws: SnatchError.self) { try s.apply(["window_transparent": true], catalog: [w, d]) }
+}
+
 /// A window is found again by its app and title. Never by a guess: it would record something nobody chose.
 @Test func windowsAreFoundAgain() throws {
     let a = window("10", "Safari", "Docs, part 2"), b = window("11", "Safari", "Bank")

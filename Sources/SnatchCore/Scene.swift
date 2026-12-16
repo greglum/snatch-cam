@@ -19,6 +19,9 @@ public struct SceneOutput: Codable, Sendable, Identifiable, Equatable {
     public var size: [Int]?
     public var maxLongEdge: Int? = 3840
     public var tenBit = true
+    /// Windows: keep the rounded corners see-through, where they are black otherwise. Only HEVC can hold that, in 8-bit:
+    /// `keepsTransparency` says whether it applies.
+    public var transparent = false
     /// Keys of the audio outputs embedded in this movie (video outputs only). Empty = a silent movie.
     public var audio: [String] = []
 
@@ -39,7 +42,7 @@ public struct SceneOutput: Codable, Sendable, Identifiable, Equatable {
         self.area = area
     }
 
-    private enum K: String, CodingKey { case key, source, area, name, codec, bitrate, fps, size, maxLongEdge, tenBit, audio }
+    private enum K: String, CodingKey { case key, source, area, name, codec, bitrate, fps, size, maxLongEdge, tenBit, transparent, audio }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: K.self)
@@ -53,6 +56,7 @@ public struct SceneOutput: Codable, Sendable, Identifiable, Equatable {
         size = try c.decodeIfPresent([Int].self, forKey: .size)
         maxLongEdge = c.contains(.maxLongEdge) ? try c.decodeIfPresent(Int.self, forKey: .maxLongEdge) : 3840
         tenBit = try c.decodeIfPresent(Bool.self, forKey: .tenBit) ?? source.kind.isScreen
+        transparent = try c.decodeIfPresent(Bool.self, forKey: .transparent) ?? false
         audio = try c.decodeIfPresent([String].self, forKey: .audio) ?? []
     }
 
@@ -72,6 +76,7 @@ public struct SceneOutput: Codable, Sendable, Identifiable, Equatable {
             try c.encodeIfPresent(size, forKey: .size)
             try c.encode(maxLongEdge, forKey: .maxLongEdge)  // null = native, kept explicit
             try c.encode(tenBit, forKey: .tenBit)
+            if transparent { try c.encode(true, forKey: .transparent) }
         }
     }
 
@@ -81,6 +86,7 @@ public struct SceneOutput: Codable, Sendable, Identifiable, Equatable {
     }
 
     public var isProRes: Bool { codec == .proresProxy || codec == .proresLT }
+    public var keepsTransparency: Bool { kind == .window && transparent && codec == .hevc }
 }
 
 /// Numbers from outside: CLI flags and MCP tool arguments, which arrive as Int, Double or String. `Int(_: Double)`,
@@ -373,7 +379,7 @@ public struct Scene: Codable, Sendable {
     /// screen_* settings are theirs too. `audio_in_video` maps a video output name to the audio output names embedded in it ("none" for
     /// silent). Unknown keys throw, so typos never pass silently.
     public static let optionKeys = ["display", "area", "window", "camera", "mic", "system_audio", "screen_fps", "screen_size", "screen_mbps",
-                                    "screen_bit_depth", "screen_codec", "camera_codec", "camera_mbps", "screen_name",
+                                    "screen_bit_depth", "screen_codec", "window_transparent", "camera_codec", "camera_mbps", "screen_name",
                                     "camera_name", "mic_name", "audio_in_video", "screen_long_edge"]
 
     public mutating func apply(_ o: [String: Any], catalog: [SourceInfo] = SourceCatalog.all()) throws {
@@ -460,6 +466,14 @@ public struct Scene: Codable, Sendable {
             guard let c = VideoCodec(rawValue: v) else { throw SnatchError.capture("\(key): hevc, h264, proresProxy, proresLT") }
             each(kind) { $0.codec = c }
         }
+        if let v = o["window_transparent"] as? Bool {
+            let windows = outputs.indices.filter { outputs[$0].kind == .window }
+            if v {
+                guard !windows.isEmpty else { throw SnatchError.notFound("window_transparent: no window is being recorded") }
+                guard windows.allSatisfy({ outputs[$0].codec == .hevc }) else { throw SnatchError.capture("window_transparent needs screen_codec hevc") }
+            }
+            for i in windows { outputs[i].transparent = v }
+        }
         for (key, kind) in [("screen_name", SourceKind.display), ("camera_name", .camera), ("mic_name", .microphone)] {
             if let v = o[key] as? String, let first = kind == .display ? screens.first : outputs(kind).first { rename(first.key, to: v) }
         }
@@ -534,6 +548,7 @@ public struct Scene: Codable, Sendable {
                 var v = TakeConfig.Video(name: o.name, source: m.source)
                 v.codec = o.codec; v.bitrate = o.bitrate
                 v.fps = o.fps; v.maxLongEdge = o.maxLongEdge; v.tenBit = o.tenBit
+                v.transparent = o.keepsTransparency
                 v.area = o.area
                 if let s = o.size, s.count == 2 { v.size = (s[0], s[1]) }
                 v.audio = o.audio.filter { found[$0] != nil }.compactMap { self[$0]?.name }
