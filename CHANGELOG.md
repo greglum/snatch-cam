@@ -13,6 +13,9 @@ Every release, newest first. `scripts/release.sh` takes a version's notes from h
 - **Fixed: importing from a card used far too much memory,** and could line up a long clip wrongly with a short take.
 - **Fixed: a mic on the second input was not transcribed.**
 - Closing the window no longer cuts off transcriptions of another project or of imported clips.
+- **Fixed: importing a clip again as another shot type could delete a copy you had edited.** Thanks to @greglum.
+- **Fixed: an error from a custom transcription service could replace a transcript with an empty one.** Thanks to @greglum.
+- Audio stays in place after a long dropout, also on a device whose clock is off. Thanks to @greglum.
 - A camera or mic that sends nothing now says why, if macOS knows: in use by another app, lid closed, or disconnected.
 - Sources can't be changed while a take is starting: they looked armed but were not recorded.
 - Error reports leave out more names: of projects, and of cameras that were unplugged.
