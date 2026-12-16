@@ -2,6 +2,11 @@
 
 Every release, newest first. `scripts/release.sh` takes a version's notes from here: they become the GitHub release, the website's changelog and what the app shows before it updates.
 
+## 0.3.4 — 2026-12-15
+
+- **Fixed on Intel Macs: screen recordings could stutter or hang in 0.3.3.** They are recorded in 8-bit again, with the corrected colors.
+- **Fixed: Record could crash the app** when the Mac's video encoder was already in use.
+
 ## 0.3.3 — 2026-12-15
 
 - **Fixed: screen recordings looked washed out.** Greys came out lighter than they were on the screen. They now match it.

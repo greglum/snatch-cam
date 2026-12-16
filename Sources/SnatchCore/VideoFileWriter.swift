@@ -88,7 +88,7 @@ public final class VideoFileWriter: @unchecked Sendable {
             AVVideoProfileLevelKey: profile,
         ]
         if isProRes { compression = [:] }
-        video = AVAssetWriterInput(mediaType: .video, outputSettings: [
+        func settings() -> [String: Any] {[
             AVVideoCodecKey: codecType,
             AVVideoWidthKey: spec.width,
             AVVideoHeightKey: spec.height,
@@ -98,7 +98,16 @@ public final class VideoFileWriter: @unchecked Sendable {
                 AVVideoTransferFunctionKey: spec.sRGB ? AVVideoTransferFunction_IEC_sRGB : AVVideoTransferFunction_ITU_R_709_2,
                 AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2,
             ],
-        ])
+        ]}
+        // With the hardware encoder taken (another app, on Intel) macOS offers one that knows fewer settings, and an
+        // unknown one is an Objective-C exception that takes the app down. Ask first.
+        if !writer.canApply(outputSettings: settings(), forMediaType: .video) {
+            compression[AVVideoMaxKeyFrameIntervalDurationKey] = nil
+            guard writer.canApply(outputSettings: settings(), forMediaType: .video) else {
+                throw SnatchError.writer("\(url.lastPathComponent): no video encoder is available for \(spec.codec.rawValue) at \(spec.width)×\(spec.height). Another app may be using it.")
+            }
+        }
+        video = AVAssetWriterInput(mediaType: .video, outputSettings: settings())
         video.expectsMediaDataInRealTime = true
         adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: video, sourcePixelBufferAttributes: nil)
         guard writer.canAdd(video) else { throw SnatchError.writer("cannot add video input to \(url.lastPathComponent)") }
