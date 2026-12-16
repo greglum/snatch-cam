@@ -24,7 +24,7 @@ The rest of this file is for working on Snatch Cam itself.
 The repo has the engine (`SnatchCore`), the `snatch` CLI and MCP server, and the SwiftUI app (`SnatchCam`).
 
 ```sh
-scripts/build-app.sh            # → dist/Snatch Cam.app (release; signed with your Apple Development or Developer ID identity, else ad hoc)
+scripts/build-app.sh            # → dist/Snatch Cam.app (release; signed with your Developer ID if you have one, else Apple Development, else ad hoc)
 open "dist/Snatch Cam.app"        # opens the Permissions sheet the first time
 ```
 
