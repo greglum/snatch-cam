@@ -690,7 +690,7 @@ final class AppModel {
                     message = s.problems.isEmpty ? String(format: "Take %03d saved · %@", s.take, duration(s.durationSeconds ?? 0))
                                                  : "Take \(s.take) saved with \(s.problems.count) problem\(s.problems.count == 1 ? "" : "s")"
                     let reportable = s.problems.filter(TelemetryConfig.isReportable(problem:))
-                    if !reportable.isEmpty { Telemetry.capture(message: message ?? "", problems: reportable, "take") }
+                    if !reportable.isEmpty { Telemetry.capture(takeProblems: reportable) }
                     if badOnStop {
                         // Rejected as it was stopped: not uploaded and paid for. It can still be transcribed from the
                         // Takes list. Indexed here if that failed at stop, so the rating is not lost with it.

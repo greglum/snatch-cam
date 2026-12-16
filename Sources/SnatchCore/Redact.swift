@@ -143,9 +143,23 @@ public enum TelemetryConfig {
                         spotlightURL: spotlight ?? localSpotlight)
     }
 
-    /// Problems of a take worth a report. A mic that is too loud or hears nothing is for the user to fix, not a bug.
+    /// Problems of a take worth a report. A mic that is too loud or hears nothing is for the user to fix, and sharing
+    /// that was stopped from the menu bar was stopped by them: not bugs.
     public static func isReportable(problem: String) -> Bool {
-        !["clipping. Turn the gain down", "hasn't heard anything since the take started"].contains { problem.contains($0) }
+        !["clipping. Turn the gain down", "hasn't heard anything since the take started",
+         "screen sharing was stopped from the menu bar"].contains { problem.contains($0) }
+    }
+
+    /// What a take's problem is about, without its time, source, numbers and details in brackets:
+    /// "at 0:12: SCREEN: 4 frames dropped" → "# frames dropped". Reports are grouped by it. Grouped by "Take 1 saved
+    /// with 1 problem", every problem was one issue, and a new one hid behind one already closed.
+    public static func kind(problem: String) -> String {
+        var s = problem
+        for (pattern, with) in [(#"^at [\d:]+: "#, ""), (#"^[^:(]{1,40}: "#, ""), (#" ?\(.*\)"#, ""), (#"\d+([.:]\d+)*"#, "#")] {
+            s = s.replacingOccurrences(of: pattern, with: with, options: .regularExpression)
+        }
+        s = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        return s.isEmpty ? "unknown problem" : String(s.prefix(120))
     }
 
     /// Errors that are the app working as intended (a name already taken, a missing key, a permission not yet

@@ -1988,6 +1988,20 @@ struct LanguageSpy: TranscriptionProvider {
     #expect(TelemetryConfig.isReportable(problem: "at 0:12: SCREEN: 4 frames dropped"))
 }
 
+@Test func takeProblemsAreReportedByKind() {
+    let kind = TelemetryConfig.kind(problem:)
+    #expect(kind("at 0:00: Disk: only 0 minutes of recording left") == "only # minutes of recording left")
+    #expect(kind("at 0:12: SCREEN: 4 frames dropped") == kind("at 1:02:09: CAM2: 1250 frames dropped"))
+    #expect(kind("MIC.wav: stopped being written (No space left: 12)") == "stopped being written")
+    #expect(kind("SCREEN.mov: the picture ends at 1:05 of a 2:10 take (the source stopped delivering)") == "the picture ends at # of a # take")
+    #expect(kind("SYSTEM: 1.5 s of system audio was missing in 3 places (filled with silence)") == "# s of system audio was missing in # places")
+    #expect(kind("SCREEN: encoder dropped 3 frames") != kind("at 0:00: Disk: only 0 minutes of recording left"))
+    #expect(kind("") == "unknown problem")
+    // Stopped by the user, as SNATCH-CAM-8 had it.
+    #expect(!TelemetryConfig.isReportable(problem: "at 0:15: SCREEN: screen sharing was stopped from the menu bar. The picture is frozen from there."))
+    #expect(TelemetryConfig.isReportable(problem: "at 0:15: SCREEN: screen capture stopped (failed). The picture is frozen from there."))
+}
+
 @Test func anExternalDriveIsNotFull() {
     #expect(HealthMonitor.freeBytes(important: 0, plain: 314_310_656) == 314_310_656)   // as an exFAT volume answers
     #expect(HealthMonitor.freeBytes(important: 52_000, plain: 43_000) == 52_000)
