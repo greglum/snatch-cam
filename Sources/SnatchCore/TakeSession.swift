@@ -572,9 +572,7 @@ public final class TakeSession: @unchecked Sendable {
             }
             if isMic, let problem = r.driftCorrection?.problem(mic: a.name) { report.problems.append(problem) }
             // System audio runs all the time, so more than a moment missing from it means the tap is not working as it should.
-            if let d = r.driftCorrection, !isMic, d.insertedFrames + d.skippedFrames > 4_800 {
-                report.problems.append(String(format: "%@: %.1f s of system audio was missing in %d places (filled with silence)", a.name, Double(d.insertedFrames + d.skippedFrames) / 48_000, d.discontinuities))
-            }
+            if !isMic, let problem = r.driftCorrection?.problem(systemAudio: a.name) { report.problems.append(problem) }
             if let wav = w.wavs[a.name] {
                 // After finish: it drains the writer's queue, so these count everything that arrived.
                 let sum = wav.finish(at: end)
