@@ -436,7 +436,7 @@ final class AppModel {
         p.canChooseDirectories = true; p.canChooseFiles = false; p.canCreateDirectories = true
         p.allowsMultipleSelection = false; p.prompt = prompt
         p.directoryURL = start
-        return p.runModal() == .OK ? p.url : nil
+        return Telemetry.whileModal { p.runModal() } == .OK ? p.url : nil
     }
 
     // MARK: External cameras
@@ -659,7 +659,8 @@ final class AppModel {
                     lastProblems = s.problems
                     message = s.problems.isEmpty ? String(format: "Take %03d saved · %@", s.take, duration(s.durationSeconds ?? 0))
                                                  : "Take \(s.take) saved with \(s.problems.count) problem\(s.problems.count == 1 ? "" : "s")"
-                    if !s.problems.isEmpty { Telemetry.capture(message: message ?? "", problems: s.problems, "take") }
+                    let reportable = s.problems.filter(TelemetryConfig.isReportable(problem:))
+                    if !reportable.isEmpty { Telemetry.capture(message: message ?? "", problems: reportable, "take") }
                     if badOnStop {
                         // Rejected as it was stopped: not uploaded and paid for. It can still be transcribed from the
                         // Takes list. Indexed here if that failed at stop, so the rating is not lost with it.
@@ -778,10 +779,8 @@ final class AppModel {
             }
             if !recording, !fps.isEmpty { fps = [:] }
             if !recording && anyTranscribing { refreshTakes() }
-            if tick % 36 == 0 || diskFree == nil {
-                let free = HealthMonitor.diskFree(project.map { URL(fileURLWithPath: $0.folder) } ?? library.root)
-                if free != diskFree { diskFree = free }
-            }
+            if let disk = DiskGauge.shared.reading(project.map { URL(fileURLWithPath: $0.folder) } ?? library.root, maxAge: 3),
+               disk.freeBytes != diskFree { diskFree = disk.freeBytes }
             if tick % 36 == 0 { poll() }
         }
     }

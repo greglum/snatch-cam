@@ -606,7 +606,7 @@ public final class TakeSession: @unchecked Sendable {
             manifest = m
             return Result { try m.save(to: config.folder) }
         }
-        if case .failure(let e) = saved { report.problems.append("take.json could not be saved (\(e))") }
+        if case .failure(let e) = saved { report.problems.append("take.json could not be saved (\(Redact.describe(e)))") }
         lock.withLock {
             power?.release(); power = nil
             cap = Captures(); out = Writers(); _origin = nil
@@ -730,9 +730,15 @@ public final class TakeSession: @unchecked Sendable {
         let estimate = Double(config.videos.map(\.bitrate).reduce(0, +)) / 8 + Double(config.audios.count + config.videos.map(\.audio.count).reduce(0, +)) * 48_000 * 2 * 3
         // Only a take has a folder of its own to measure. While monitoring the folder is the project's whole takes
         // folder, and walking it every second is wasted work.
-        let measured = origin != nil && elapsed > 10 ? Double(HealthMonitor.folderBytes(config.folder)) / elapsed : nil
+        let measuring = origin != nil && elapsed > 10
+        let disk = DiskGauge.shared.reading(config.folder, folder: measuring, maxAge: measuring ? 0.9 : 3)
+        let measured: Double? = disk.flatMap { d in
+            let then = elapsed - Date().timeIntervalSince(d.at)
+            guard measuring, then > 5, let bytes = d.folderBytes else { return nil }
+            return Double(bytes) / then
+        }
         h.dataRateMBps = (measured ?? estimate) / 1_000_000
-        h.diskFreeBytes = HealthMonitor.diskFree(config.folder)
+        h.diskFreeBytes = disk?.freeBytes
         if let free = h.diskFreeBytes, h.dataRateMBps > 0 {
             let minutes = Double(free) / (h.dataRateMBps * 1_000_000) / 60
             h.diskMinutesLeft = minutes
