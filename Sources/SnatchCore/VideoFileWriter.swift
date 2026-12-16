@@ -37,6 +37,8 @@ public struct VideoWriterStats: Codable, Sendable {
     public var framesLostAfterFailure = 0
     /// Frames left out because their time was not after the frame before (some cameras repeat one). Nil when none were.
     public var framesOutOfOrder: Int?
+    /// Closing the file took too long and was given up. It plays, but recovery has to finish it.
+    public var leftOpen: Bool?
     /// Silence appended to an embedded audio track where its source skipped ahead (a long dropout), in frames.
     public var audioSilenceFrames: [String: Int] = [:]
 }
@@ -62,8 +64,8 @@ public final class VideoFileWriter: @unchecked Sendable {
     private var finished = false
     /// The last frame's time. `queue` only.
     private var lastVideoPTS = CMTime.negativeInfinity
-    /// An input was not ready for 2 s. Until it is again, what is queued is not given 2 s each. `queue` only.
-    private var stuck = false
+    /// Inputs that were not ready for 2 s. Until one is again, what is queued for it is not given 2 s each. `queue` only.
+    private var stuck: Set<ObjectIdentifier> = []
     /// `finish` was called: no more waiting for an encoder that is stuck.
     private let closing = Locked(false)
     /// Where each audio track's next sample belongs. AVAssetWriter closes up a jump in timestamps (audio at 0–1 s
@@ -271,16 +273,17 @@ public final class VideoFileWriter: @unchecked Sendable {
     /// Never drop because the encoder is momentarily busy (e.g. 5K HEVC warm-up): wait up to 2 s on the writer queue.
     /// Capture queues are separate, so waiting here only delays writing; the timeline stays continuous.
     private func waitUntilReady(_ input: AVAssetWriterInput) -> Bool {
-        if input.isReadyForMoreMediaData { stuck = false; return true }
-        if stuck, closing.value { return false }
-        let limit = stuck ? 50 : 2000
+        let id = ObjectIdentifier(input)
+        if input.isReadyForMoreMediaData { stuck.remove(id); return true }
+        if stuck.contains(id), closing.value { return false }
+        let limit = stuck.contains(id) ? 50 : 2000
         let start = DispatchTime.now()
         while !input.isReadyForMoreMediaData {
             let ms = Int((DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1_000_000)
-            if ms > limit || writer.status != .writing { stuck = true; return false }
+            if ms > limit || writer.status != .writing { stuck.insert(id); return false }
             usleep(500)
         }
-        stuck = false
+        stuck.remove(id)
         let ms = Int((DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1_000_000)
         _stats.mutate { $0.encoderStalls += 1; $0.longestStallMs = max($0.longestStallMs, ms) }
         return true
@@ -311,7 +314,7 @@ public final class VideoFileWriter: @unchecked Sendable {
                 // Its own task: the caller being cancelled must not cut this short.
                 let limit = finishSeconds + (end - origin.host).seconds / 60, name = url.lastPathComponent
                 try await Task.detached { try await Deadline.run(seconds: limit, "finishing \(name)") { await writer.finishWriting() } }.value
-            } catch { _stats.mutate { if $0.failure == nil { $0.failure = "the encoder stopped responding" } } }
+            } catch { _stats.mutate { if $0.failure == nil { $0.failure = "the encoder stopped responding" }; $0.leftOpen = true } }
         }
         if writer.status == .failed, let e = writer.error { _stats.mutate { if $0.failure == nil { $0.failure = e.localizedDescription } } }
         return stats

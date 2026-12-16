@@ -306,8 +306,13 @@ enum Deadline {
 extension PostTakePipeline {
     /// Transcribes an imported clip on its own (b-roll, clips outside a take): `<clip>.transcript.json` / `.txt`
     /// next to it, with the provider chosen in Settings.
+    /// Gives up after a while, as a take does: the app stays open for this.
     @discardableResult
-    public func transcribeClip(_ clip: URL) async throws -> Transcript {
+    public func transcribeClip(_ clip: URL, duration: Double? = nil) async throws -> Transcript {
+        try await Deadline.run(seconds: 900 + 4 * (duration ?? 3600), "transcribing \(clip.lastPathComponent)") { [self] in try await transcribeClipNow(clip) }
+    }
+
+    private func transcribeClipNow(_ clip: URL) async throws -> Transcript {
         let wav = FileManager.default.temporaryDirectory.appendingPathComponent("snatch-clip-\(UUID().uuidString).wav")
         defer { try? FileManager.default.removeItem(at: wav) }
         // Streamed to the WAV a buffer at a time: an hour-long clip is 230 MB of floats, which never needs to be in memory.
@@ -365,8 +370,12 @@ extension Library {
         try? setSetting("pipeline.owner.\(id)", pid.map(String.init))
     }
 
-    /// Still the same take in the list. Once it is trashed, SQLite gives its id to the next new take.
-    func isListed(_ t: TakeRecord) -> Bool { (try? take(id: t.id))?.folder == t.folder }
+    /// Still the same take in the list, wherever its folder is now. Once it is trashed, SQLite gives its id to the next
+    /// new take.
+    func isListed(_ t: TakeRecord) -> Bool {
+        guard let now = try? take(id: t.id) else { return false }
+        return now.folder == t.folder || (t.startedAt != nil && now.startedAt == t.startedAt)
+    }
 
     /// Marks as "interrupted" the takes left queued or running by a process that no longer exists (a killed CLI or
     /// `snatch mcp`). Unlike `markInterruptedPipelines` it leaves alone what a live process is working on. Returns how many.

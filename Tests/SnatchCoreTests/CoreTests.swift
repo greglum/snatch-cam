@@ -2024,12 +2024,52 @@ struct LanguageSpy: TranscriptionProvider {
     // (Its folder is named by hand: within one second both would get the same name.)
     let p = try #require(try lib.currentProject()), folder = p.takesFolder.appendingPathComponent("001 next")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    try TakeManifest(status: "complete", startedAt: Date(), startTimecode: "", originHostSeconds: 0, durationSeconds: 1, files: []).save(to: folder)
+    try TakeManifest(status: "complete", startedAt: Date(timeIntervalSinceNow: 60), startTimecode: "", originHostSeconds: 0, durationSeconds: 1, files: []).save(to: folder)
     let b = try lib.indexTake(folder: folder, project: p)
     #expect(b.id == a.id)
     gate.release()
     await pipeline.waitForQueue()
     #expect(try lib.take(id: b.id)?.pipeline == nil)
+}
+
+@Test func aTakeRenamedWhileItIsTranscribedStillEnds() async throws {
+    let lib = try Library(home: tempDir(), root: tempDir())
+    let a = try testTake(lib), p = try #require(try lib.currentProject())
+    let pipeline = PostTakePipeline(library: lib)
+    let gate = Gate()
+    pipeline.providers = (gate.transcriber(), nil)
+    pipeline.enqueue(folder: a.folder)
+    try await waitUntil(gate.runs.value == 1)
+    try FileManager.default.moveItem(atPath: a.folder, toPath: p.takesFolder.appendingPathComponent("001 intro").path)
+    _ = try lib.rescan(project: p)
+    gate.release()
+    await pipeline.waitForQueue()
+    // Its files went to a folder that is gone: failed, so it can be run again, and nobody owns it.
+    #expect(try lib.take(id: a.id)?.pipeline?.hasPrefix(PipelineStatus.failedPrefix) == true)
+    #expect(lib.pipelineOwner(take: a.id) == nil)
+}
+
+/// A camera started in the last minute of a take and left running: only that minute can match.
+@Test func aClipThatRunsOnAfterTheTakeIsMatchedBySound() async throws {
+    var rng = SeededRNG(seed: 31)
+    let rate = 8_000, start = 300, take = 340
+    var sound = [Float](repeating: 0, count: 520 * rate), i = 0
+    while i < sound.count {
+        let len = Int.random(in: rate / 10...rate / 2, using: &rng), amp = Float.random(in: 0.1...0.6, using: &rng)
+        for j in i..<min(sound.count, i + len) { sound[j] = amp * Float.random(in: -1...1, using: &rng) }
+        i += len + Int.random(in: rate / 20...rate / 3, using: &rng)
+    }
+    let dir = tempDir(), fmt = AVAudioFormat(standardFormatWithSampleRate: Double(rate), channels: 1)!
+    func write(_ x: ArraySlice<Float>, _ name: String) throws -> URL {
+        let url = dir.appendingPathComponent(name), b = AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity: AVAudioFrameCount(x.count))!
+        b.frameLength = b.frameCapacity
+        for (k, v) in x.enumerated() { b.floatChannelData![0][k] = v + Float.random(in: -0.01...0.01, using: &rng) }
+        try AVAudioFile(forWriting: url, settings: fmt.settings).write(from: b)
+        return url
+    }
+    let mic = try write(sound[0..<take * rate], "MIC.wav"), clip = try write(sound[(start * rate)...], "clip.wav")
+    let r = await ExternalSync.align(clip: clip, takeAudio: mic, clockOffset: Double(start) + 2.5, window: ExternalMedia.clockTolerance)
+    #expect(r.method == "audio" && abs(r.offset - Double(start)) < 0.01, "\(r)")
 }
 
 @Test func speechOnTheSecondChannelIsKept() throws {

@@ -148,8 +148,9 @@ final class AppModel {
     var takesVisible: Bool { takesPlacement == .window || (takesPlacement == .drawer && mainWindowOpen) }
     /// Work that closing the last window must not cut off.
     var hasBackgroundWork: Bool { recording || busy || controller.isRecording || importProgress != nil || clipTranscriptions > 0 || PostTakePipeline.isWorking }
-    /// Nothing about the sources or the project may change: a take is starting, running or being saved.
-    var sourcesLocked: Bool { recording || busy }
+    /// Nothing about the sources or the project may change: a take is starting, running or being saved. (Not `busy`, which
+    /// lasts until the previews are back.)
+    var sourcesLocked: Bool { recording || starting }
     /// nil in builds made from source, which have no update feed, and in headless runs.
     @ObservationIgnored private(set) lazy var updater: Updater? = !Updater.available || snapshotting ? nil
         : Updater(usage: library.usage, recording: { [unowned self] in recording || busy || controller.isRecording }, working: { [unowned self] in hasBackgroundWork })
@@ -258,8 +259,8 @@ final class AppModel {
         // Anything marked as running by a process that is gone was cut off. A live `snatch` CLI's work is left alone.
         library.markAbandonedPipelines()
         // Keys saved by an earlier build trust only that program: re-save them so the app and CLI share them (once).
-        // Off the main thread: the Keychain may ask first.
-        if !snapshotting { await Task.detached { Credentials.shareExistingKeys() }.value }
+        // Off the main thread, and not waited for: the Keychain may ask first.
+        if !snapshotting { Task.detached { Credentials.shareExistingKeys() } }
         if !snapshotting { watchCards(); watchSleep() }
         reload()
         // Ask for permissions in one place first; starting the captures would fire the prompts in random order.
@@ -495,7 +496,7 @@ final class AppModel {
         let lib = library, cards = cards
         Task.detached { [weak self] in
             var failed: [String] = []
-            var standalone: [URL] = []
+            var standalone: [(url: URL, duration: Double?)] = []
             for s in chosen {
                 // By the card's id: the path of /Volumes/Untitled is also the start of /Volumes/Untitled 1's.
                 guard let card = cards.first(where: { $0.volumeUUID == s.volumeUUID }) ?? cards.first(where: { s.clip.path.hasPrefix($0.volume.path + "/") }) else {
@@ -508,7 +509,7 @@ final class AppModel {
                     }
                     await MainActor.run { [weak self] in self?.importDone.append(s.clip.path) }
                     // Clips outside a take get their own transcript (a take already has its mic's).
-                    if s.take == nil { standalone.append(dest) }
+                    if s.take == nil { standalone.append((dest, s.clip.duration)) }
                 } catch { failed.append("\(s.clip.name): \(error)") }
             }
             await MainActor.run { [weak self, failed, standalone] in
@@ -523,8 +524,8 @@ final class AppModel {
                 self.lastProblems = failed
             }
             let pipeline = PostTakePipeline(library: lib)
-            for url in standalone {
-                _ = try? await pipeline.transcribeClip(url)
+            for c in standalone {
+                _ = try? await pipeline.transcribeClip(c.url, duration: c.duration)
                 await MainActor.run { [weak self] in self?.clipTranscriptions -= 1 }
             }
         }
@@ -675,6 +676,7 @@ final class AppModel {
             }
         }
         busy = true
+        starting = !recording
         recordPressedAt = recording ? nil : ProcessInfo.processInfo.systemUptime
         outline.hide()
         Task {
@@ -706,7 +708,6 @@ final class AppModel {
                 reload()
                 await restartMonitoring()
             } else {
-                starting = true
                 defer { starting = false }
                 do {
                     let lead = countdownSetting > 0 ? Double(countdownSetting) : nil
@@ -718,6 +719,7 @@ final class AppModel {
                 } catch {
                     fail(error)
                     recording = false; live = false; countdown = nil; recordStart = nil; takeNumber = nil; health = nil
+                    starting = false
                     // A failed start may have closed the captures: bring previews and meters back.
                     await restartMonitoring()
                 }

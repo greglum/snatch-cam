@@ -544,8 +544,8 @@ public final class TakeSession: @unchecked Sendable {
                 report.problems.append("\(a.name): \(d.discontinuities) discontinuities (\(d.insertedFrames) frames of silence inserted, \(d.droppedFrames) dropped)")
             }
             // System audio runs all the time, so more than a moment missing from it means the tap is not working as it should.
-            if let d = r.driftCorrection, d.insertedFrames > 4_800, !isMic {
-                report.problems.append(String(format: "%@: %.1f s of system audio was missing in %d places (filled with silence)", a.name, Double(d.insertedFrames) / 48_000, d.discontinuities))
+            if let d = r.driftCorrection, !isMic, d.insertedFrames + d.skippedFrames > 4_800 {
+                report.problems.append(String(format: "%@: %.1f s of system audio was missing in %d places (filled with silence)", a.name, Double(d.insertedFrames + d.skippedFrames) / 48_000, d.discontinuities))
             }
             if let wav = w.wavs[a.name] {
                 // After finish: it drains the writer's queue, so these count everything that arrived.
@@ -607,7 +607,8 @@ public final class TakeSession: @unchecked Sendable {
             guard var m = lock.withLock({ manifest }) else { return .success(()) }
             // A rating, note or marker saved to take.json while recording must survive this rewrite.
             if let disk = try? TakeManifest.load(config.folder) { m.rating = disk.rating ?? m.rating; m.note = disk.note ?? m.note }
-            m.status = "complete"
+            // A movie that could not be closed: the take stays unfinished, so the next launch recovers it.
+            m.status = report.videos.contains { $0.writer?.leftOpen == true } ? "recording" : "complete"
             m.durationSeconds = duration
             m.files.removeAll { missing.contains($0.name) }
             m.report = report

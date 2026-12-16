@@ -65,7 +65,7 @@ public final class SystemAudioTap: @unchecked Sendable {
 
     public func start() throws {
         try control.sync {
-            try open(matching: nil)
+            do { try open(matching: nil) } catch { close(); throw error }
             running = true
             // Follow the Mac's output: switching to AirPods mid-session would leave the tap clocked by, and delayed
             // for, a device nothing plays through any more.
@@ -151,6 +151,9 @@ public final class SystemAudioTap: @unchecked Sendable {
         let output = try Self.defaultOutput()
         let outputUID = output.uid
         let latency = Self.outputLatency(of: output.device)
+        // Before the rates are read: AirPods change theirs as their mic opens, which may be right now. (The change is
+        // handled after this, on the same queue.)
+        watch(output.device)
         boundDevice = output.device; boundUID = outputUID; boundRate = Self.rate(of: output.device)
         _stats.mutate { $0.outputLatencyMs = latency.seconds * 1000 }
         let dict: [String: Any] = [
@@ -191,8 +194,6 @@ public final class SystemAudioTap: @unchecked Sendable {
         guard st == noErr else { throw SnatchError.capture("io proc \(st)") }
         st = AudioDeviceStart(aggregateID, procID)
         guard st == noErr else { throw SnatchError.capture("device start \(st)") }
-
-        watch(boundDevice)
     }
 
     /// Stops IO and destroys the tap and aggregate. On the control queue.
