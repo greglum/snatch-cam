@@ -185,7 +185,9 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @u
               let raw = infos.first?[.status] as? Int,
               SCFrameStatus(rawValue: raw) == .complete,
               let pb = sb.imageBuffer else { return }
-        _stats.mutate { $0.framesDelivered += 1 }
+        // Counted once the frame is done with, in one go: a take starting in between would count one and not the other.
+        var covered = false
+        defer { _stats.mutate { $0.framesDelivered += 1; if covered { $0.iconsCovered = ($0.iconsCovered ?? 0) + 1 } } }
         _firstFrameAt.mutate { if $0 == nil { $0 = HostClock.now() } }
         Self.label(pb)
         let copy = copyOut(pb)
@@ -193,7 +195,7 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @u
             // Without a copy there is nothing to paint on (the original is ScreenCaptureKit's): the last picture stays.
             guard let copy else { return }
             let scale = (infos.first?[.scaleFactor] as? Double ?? 1) * (infos.first?[.contentScale] as? Double ?? 1)
-            if iconCover.cover(copy, pixelsPerPoint: scale) { _stats.mutate { $0.iconsCovered = ($0.iconsCovered ?? 0) + 1 } }
+            covered = iconCover.cover(copy, pixelsPerPoint: scale)
         }
         let frame = copy ?? pb
         _latestPublic.mutate { $0 = frame }
@@ -207,6 +209,10 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @u
     static func label(_ pb: CVPixelBuffer) {
         CVBufferSetAttachment(pb, kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_709_2, .shouldPropagate)
         CVBufferSetAttachment(pb, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_sRGB, .shouldPropagate)
+        // Colours are already multiplied by their transparency. ProRes 4444 multiplied them again, for dark edges.
+        if CVPixelBufferGetPixelFormatType(pb) == kCVPixelFormatType_32BGRA {
+            CVBufferSetAttachment(pb, kCVImageBufferAlphaChannelModeKey, kCVImageBufferAlphaChannelMode_PremultipliedAlpha, .shouldPropagate)
+        }
         if CVPixelBufferIsPlanar(pb) {
             CVBufferSetAttachment(pb, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2, .shouldPropagate)
         }

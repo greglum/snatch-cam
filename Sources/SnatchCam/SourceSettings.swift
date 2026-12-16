@@ -167,7 +167,7 @@ struct SourceSettings: View {
         row("Codec") {
             Segmented(options: [("HEVC", VideoCodec.hevc), ("H.264", .h264), ("ProRes", .proresProxy)], value: o.codec) { c in update { $0.codec = c } }
         }
-        if !o.isProRes {
+        if !o.isProRes && !o.isProRes4444 {
             bitrateRow(o.bitrate) { b in update { $0.bitrate = b } }
         }
         row("Frames") {
@@ -188,7 +188,8 @@ struct SourceSettings: View {
                 Segmented(options: [("Black", false), ("Transparent", true)], value: o.transparent) { t in update { $0.transparent = t } }
             }
             if o.transparent {
-                Text("Recorded as HEVC with alpha, in 8-bit. Your editor has to support transparency in HEVC.")
+                Text(o.isProRes4444 ? "Recorded as ProRes 4444, in 8-bit color: Intel Macs are too slow at HEVC with transparency. The files are big."
+                                    : "Recorded as HEVC with alpha, in 8-bit. Your editor has to support transparency in HEVC.")
                     .font(Theme.ui(11)).foregroundStyle(Theme.faint).fixedSize(horizontal: false, vertical: true)
             }
         }

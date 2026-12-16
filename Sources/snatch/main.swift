@@ -80,7 +80,7 @@ SOURCE/ENCODING OPTIONS
                                             (repeatable; "SCREEN=" for a silent movie; default: all audio)
   --screen-fps 30  --screen-size WxH|native|auto  --screen-long-edge 2560  --screen-mbps 60  --screen-8bit|--screen-10bit
   --screen-codec hevc|h264|proresProxy|proresLT
-  --window-transparent | --no-window-transparent   keep a window's rounded corners transparent (HEVC, 8-bit)
+  --window-transparent | --no-window-transparent   keep a window's rounded corners transparent (HEVC, on Intel ProRes 4444)
   --window-cover-icon | --no-window-cover-icon     paint a window's buttons over the sharing icon macOS adds
   --camera-codec hevc|h264|proresProxy|proresLT  --camera-mbps 45
   --screen-name SCREEN  --camera-name "TALKING HEAD"  --mic-name MIC
