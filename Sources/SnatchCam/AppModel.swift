@@ -448,6 +448,7 @@ final class AppModel {
     var importProgress: [String: Double]?
     var importDone: [String] = []
     private var mountObservers: [Any] = []
+    @ObservationIgnored private var cardScan = 0
 
     func watchCards() {
         let nc = NSWorkspace.shared.notificationCenter
@@ -459,10 +460,16 @@ final class AppModel {
         Task { await rescanCards() }
     }
 
+    /// Off the main thread: macOS can take seconds to list the volumes while a drive wakes up, and this runs at launch.
     func rescanCards() async {
-        var found: [ExternalMedia.Card] = []
-        for v in ExternalMedia.cards() { found.append(await ExternalMedia.scan(v)) }
-        cards = found
+        cardScan += 1
+        let scan = cardScan
+        let found = await Task.detached {
+            var found: [ExternalMedia.Card] = []
+            for v in ExternalMedia.cards() { found.append(await ExternalMedia.scan(v)) }
+            return found
+        }.value
+        if scan == cardScan { cards = found }   // a card came or went meanwhile: the newer scan has the answer
     }
 
     /// What's on the mounted cards for the current project.
