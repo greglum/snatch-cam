@@ -110,6 +110,7 @@ These work with `snatch scene set` and `snatch record`.
 | `--screen-codec`, `--camera-codec` | `hevc`, `h264`, `proresProxy` or `proresLT`. |
 | `--screen-mbps`, `--camera-mbps` | Bitrate in megabits a second. |
 | `--screen-8bit`, `--screen-10bit` | Bit depth of screen recordings. |
+| `--window-transparent`, `--no-window-transparent` | Keep a window's rounded corners [transparent](sources.md#transparent-corners), or black. |
 | `--screen-name`, `--camera-name`, `--mic-name` | Rename the first display, camera or mic's file. |
 
 ## For scripts

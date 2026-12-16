@@ -50,7 +50,7 @@ nonisolated(unsafe) var exitStatus: Int32 = 0
 
 let sceneOptions = ["--display", "--area", "--window", "--camera", "--mic", "--screen-fps", "--screen-size", "--screen-long-edge", "--screen-codec", "--screen-mbps",
                     "--camera-mbps", "--camera-codec", "--screen-name", "--camera-name", "--mic-name", "--audio-in"]
-let sceneFlags = ["--system", "--no-system", "--screen-8bit", "--screen-10bit"]
+let sceneFlags = ["--system", "--no-system", "--screen-8bit", "--screen-10bit", "--window-transparent", "--no-window-transparent"]
 
 /// Checks the arguments of a command before it does anything: every `-x` must be one it knows, every option must
 /// have a value, and there may be at most `positionals` other words. Nothing is consumed. Without this a typo
@@ -159,6 +159,8 @@ func applySceneOptions(_ scene: inout Scene) -> Bool {
     if flag("--no-system") { o["system_audio"] = false }
     if flag("--screen-8bit") { o["screen_bit_depth"] = 8 }
     if flag("--screen-10bit") { o["screen_bit_depth"] = 10 }
+    if flag("--window-transparent") { o["window_transparent"] = true }
+    if flag("--no-window-transparent") { o["window_transparent"] = false }
     var routes: [String: [String]] = [:]
     while let r = option("--audio-in") {
         let parts = r.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
@@ -178,7 +180,7 @@ func describe(_ scene: Scene) -> String {
         case .display, .window:
             let size = o.size.map { "\($0[0])×\($0[1])" } ?? (o.maxLongEdge.map { "long edge ≤\($0)" } ?? "native")
             let rate = o.isProRes ? "" : ", \(o.bitrate / 1_000_000) Mb/s"
-            lines.append("  \(o.name).mov  ← \(o.source.name)\(o.area.map { ", area \($0.label)" } ?? "")  \(size) @ \(o.fps) fps, \(o.codec.rawValue)\(rate)\(o.tenBit ? " 10-bit" : "")")
+            lines.append("  \(o.name).mov  ← \(o.source.name)\(o.area.map { ", area \($0.label)" } ?? "")  \(size) @ \(o.fps) fps, \(o.codec.rawValue)\(rate)\(o.keepsTransparency ? " transparent" : o.tenBit ? " 10-bit" : "")")
         case .camera:
             lines.append("  \(o.name).mov  ← \(o.source.name)  \(o.codec.rawValue)\(o.isProRes ? "" : ", \(o.bitrate / 1_000_000) Mb/s")")
         case .microphone: lines.append("  \(o.name).wav  ← \(o.source.name)")

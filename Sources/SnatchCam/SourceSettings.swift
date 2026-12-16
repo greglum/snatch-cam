@@ -178,8 +178,19 @@ struct SourceSettings: View {
                 if k >= 0 { update { $0.size = nil; $0.maxLongEdge = k == 0 ? nil : k } }
             }
         }
-        row("Depth") {
-            Segmented(options: [("8-bit", false), ("10-bit", true)], value: o.tenBit) { t in update { $0.tenBit = t } }
+        if !o.keepsTransparency {
+            row("Depth") {
+                Segmented(options: [("8-bit", false), ("10-bit", true)], value: o.tenBit) { t in update { $0.tenBit = t } }
+            }
+        }
+        if o.kind == .window, o.codec == .hevc {
+            row("Corners") {
+                Segmented(options: [("Black", false), ("Transparent", true)], value: o.transparent) { t in update { $0.transparent = t } }
+            }
+            if o.transparent {
+                Text("Recorded as HEVC with alpha, in 8-bit. Your editor has to support transparency in HEVC.")
+                    .font(Theme.ui(11)).foregroundStyle(Theme.faint).fixedSize(horizontal: false, vertical: true)
+            }
         }
         let load = model.scene.encoderLoad
         if load >= 1 {

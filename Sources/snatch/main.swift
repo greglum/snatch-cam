@@ -80,6 +80,7 @@ SOURCE/ENCODING OPTIONS
                                             (repeatable; "SCREEN=" for a silent movie; default: all audio)
   --screen-fps 30  --screen-size WxH|native|auto  --screen-long-edge 2560  --screen-mbps 60  --screen-8bit|--screen-10bit
   --screen-codec hevc|h264|proresProxy|proresLT
+  --window-transparent | --no-window-transparent   keep a window's rounded corners transparent (HEVC, 8-bit)
   --camera-codec hevc|h264|proresProxy|proresLT  --camera-mbps 45
   --screen-name SCREEN  --camera-name "TALKING HEAD"  --mic-name MIC
 """

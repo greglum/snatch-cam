@@ -14,6 +14,8 @@ public struct VideoSpec: Sendable {
     public var tenBit: Bool
     /// The frames have the sRGB curve (screens), not a camera's Rec. 709 one. The file must say which.
     public var sRGB = false
+    /// The frames are BGRA and what is see-through in them stays so (HEVC only, 8-bit).
+    public var alpha = false
     public init(width: Int, height: Int, fps: Double, bitrate: Int, tenBit: Bool) {
         self.width = width; self.height = height; self.fps = fps; self.bitrate = bitrate; self.tenBit = tenBit
     }
@@ -86,14 +88,14 @@ public final class VideoFileWriter: @unchecked Sendable {
         writer.shouldOptimizeForNetworkUse = false
 
         let codecType: AVVideoCodecType = switch spec.codec {
-        case .hevc: .hevc
+        case .hevc: spec.alpha ? .hevcWithAlpha : .hevc
         case .h264: .h264
         case .proresProxy: .proRes422Proxy
         case .proresLT: .proRes422LT
         }
         let isProRes = spec.codec == .proresProxy || spec.codec == .proresLT
         let profile: String = spec.codec == .h264 ? AVVideoProfileLevelH264HighAutoLevel
-            : (spec.tenBit ? kVTProfileLevel_HEVC_Main10_AutoLevel as String : kVTProfileLevel_HEVC_Main_AutoLevel as String)
+            : (spec.tenBit && !spec.alpha ? kVTProfileLevel_HEVC_Main10_AutoLevel as String : kVTProfileLevel_HEVC_Main_AutoLevel as String)
         var compression: [String: Any] = [
             AVVideoAverageBitRateKey: spec.bitrate,
             AVVideoExpectedSourceFrameRateKey: spec.fps,
@@ -118,7 +120,7 @@ public final class VideoFileWriter: @unchecked Sendable {
         if !writer.canApply(outputSettings: settings(), forMediaType: .video) {
             compression[AVVideoMaxKeyFrameIntervalDurationKey] = nil
             guard writer.canApply(outputSettings: settings(), forMediaType: .video) else {
-                throw SnatchError.writer("\(url.lastPathComponent): no video encoder is available for \(spec.codec.rawValue) at \(spec.width)×\(spec.height). Another app may be using it.")
+                throw SnatchError.writer("\(url.lastPathComponent): no video encoder is available for \(spec.codec.rawValue)\(spec.alpha ? " with transparency" : "") at \(spec.width)×\(spec.height). Another app may be using it.")
             }
         }
         video = AVAssetWriterInput(mediaType: .video, outputSettings: settings())

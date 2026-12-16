@@ -21,7 +21,7 @@ Right-click a source and choose **Hide**. To get it back, click **+ N hidden** u
 
 The arrow next to the button lists the open windows by app, if you'd rather pick one by name.
 
-**A window** is recorded by itself. You can move it, or cover it with other windows, and the recording still shows only that window. If you resize it during the take, it is scaled to fit. If its app quits and opens again, Snatch Cam finds the window again by its title. A window that is minimised can't be recorded, so bring it back before you start.
+**A window** is recorded by itself. You can move it, or cover it with other windows, and the recording still shows only that window. If you resize it during the take, it is scaled to fit. If its app quits and opens again, Snatch Cam finds the window again by its title. A window that is minimised can't be recorded, so bring it back before you start. Its rounded corners are black in the movie, unless you [make them transparent](#transparent-corners).
 
 **An area** is a fixed part of one display. It records whatever is there. You can record several areas of one display, and the whole display as well.
 
@@ -38,6 +38,12 @@ Click **⋯** next to a source you are recording. What you can change depends on
 To reuse settings, choose **Save Current as Preset…** from the Preset menu in the same place.
 
 Unless you change them, screens are recorded at 30 fps in HEVC, no wider than 3840 pixels, in 10-bit color (8-bit on Intel Macs). Cameras are HEVC at 45 Mb/s. Audio is 48 kHz, 24-bit.
+
+### Transparent corners
+
+To lay a window over something else in your editor, click **⋯** next to the window and set **Corners** to **Transparent**. Everything see-through in the window stays see-through, including the background of a translucent one.
+
+The movie is then HEVC with alpha, in 8-bit color, so this isn't offered for H.264 or ProRes. Not every editor reads transparency in HEVC: try a short take in yours first.
 
 ### File names
 
