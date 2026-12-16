@@ -94,8 +94,8 @@ func openLibrary() -> Library {
     do { return try Library() } catch { fail("library: \(error)") }
 }
 
-func projectArg(_ lib: Library) -> Project {
-    if let q = option("--project") { return require(try? lib.findProject(q), "no project matches \"\(q)\"") }
+func projectArg(_ lib: Library, named: String? = option("--project")) -> Project {
+    if let q = named { return require(try? lib.findProject(q), "no project matches \"\(q)\"") }
     return require(try? lib.currentProject(), "no current project — run `snatch project new NAME`")
 }
 
@@ -367,9 +367,10 @@ case "activity":
         option(name).map { raw in TakeActivity.seconds(raw) ?? { fail("\(name) needs seconds or a time like 1:30, got \"\(raw)\"") }() }
     }
     let from = time("--from"), to = time("--to"), movie = option("--movie"), said = flag("--transcript")
+    let project = option("--project")   // before args.first, which would otherwise be "--project"
     let folder: URL
     if let a = args.first, Int(a) == nil { folder = URL(fileURLWithPath: a) } else {
-        let lib = openLibrary(), p = projectArg(lib)
+        let lib = openLibrary(), p = projectArg(lib, named: project)
         guard let n = args.first.flatMap(Int.init), let t = attempt({ try lib.take(number: n, project: p.id) }) else { fail("no such take; snatch activity N|FOLDER") }
         folder = URL(fileURLWithPath: t.folder)
     }

@@ -131,3 +131,12 @@ private final class CLI {
     #expect(try snatch("config", "hide-self", "maybe").status == 1)
     #expect(try snatch("record", "--hide-self", "--no-hide-self").status == 1)
 }
+
+@Test func activityTakesItsProjectBeforeTheNumber() throws {
+    let snatch = try CLI()
+    #expect(try snatch("project", "new", "Demo").status == 0)
+    let missing = try snatch("activity", "--project", "Demo", "3")
+    #expect(missing.status == 1 && missing.err.contains("no such take"), "\(missing)")
+    let unknown = try snatch("activity", "--project", "Nope", "3")
+    #expect(unknown.status == 1 && unknown.err.contains("no project matches \"Nope\""), "\(unknown)")
+}
