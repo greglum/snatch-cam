@@ -2,6 +2,19 @@
 
 Every release, newest first. `scripts/release.sh` takes a version's notes from here: they become the GitHub release, the website's changelog and what the app shows before it updates.
 
+## 0.3.7 — 2026-12-16
+
+- **New: each take of a screen also saves what was happening on it.** Which window was focused and where, what else was visible, clicks, drags, scrolling and the pointer, timed to the video. An editor, or an agent editing for you, can crop, zoom and cut from that. It never records what you type.
+- It is on by default, window titles included, and stays in the take's folder. Settings › Screen activity turns it off or leaves the titles out.
+- Agents can read it with the new tool `get_activity`, or with `snatch activity`. `snatch skill install` teaches them how to use it.
+
+## 0.3.6 — 2026-12-16
+
+- **Fixed: an interrupted take could be given up on** when its movie could not be opened for a moment, such as on a drive that was not ready yet. It is now tried again at the next launch. Thanks to @greglum.
+- **Fixed: segments in the scrub bar could overlap** when one lay inside another. Thanks to @greglum.
+- A MacBook's built-in mic is silent while the lid is closed. The app now says so, instead of giving no reason.
+- `snatch` refuses an option that is given twice, where it used to take the second one for a name. Thanks to @greglum.
+
 ## 0.3.5 — 2026-12-16
 
 - **New: record a single window, or an area of the screen.** Click **+ Area or window**, then click a window or drag over an area. Add as many as you like; each gets its own file. A window can be moved, covered or resized during the take.

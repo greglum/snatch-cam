@@ -57,14 +57,16 @@ let sceneFlags = ["--system", "--no-system", "--screen-8bit", "--screen-10bit"]
 /// (`--sytem`) or `--help` is silently ignored and the command runs anyway.
 func allow(_ command: String, flags: [String] = [], options: [String] = [], scene: Bool = false, positionals: Int = 0) {
     let flags = flags + (scene ? sceneFlags : []), options = options + (scene ? sceneOptions : [])
-    var i = 0, words: [String] = []
+    var i = 0, words: [String] = [], seen: Set<String> = []
     while i < args.count {
         let a = args[i]
         if a == "-h" || a == "--help" { print(usage); exit(0) }
         if options.contains(a) {
             guard i + 1 < args.count, !flags.contains(args[i + 1]), !options.contains(args[i + 1]) else { fail("\(a) needs a value") }
+            if a != "--audio-in", !seen.insert(a).inserted { fail("duplicate option \(a) for `snatch \(command)`") }
             i += 2
         } else if flags.contains(a) {
+            if !seen.insert(a).inserted { fail("duplicate option \(a) for `snatch \(command)`") }
             i += 1
         } else if a.hasPrefix("-"), a.count > 1, Double(a) == nil {
             fail("unknown option \(a) for `snatch \(command)` (run `snatch --help`)")
@@ -132,7 +134,7 @@ func trashTakeFiles(in dir: URL) throws {
 }
 
 func isTakeFile(_ name: String) -> Bool {
-    ["take.json", "transcript.json", "transcript.txt", "summary.md", "segments.json", ".recovery.json", ".recovery.lock"].contains(name)
+    ["take.json", "transcript.json", "transcript.txt", "summary.md", "segments.json", "activity.jsonl", "pointer.csv", ".recovery.json", ".recovery.lock"].contains(name)
         || ["mov", "wav"].contains((name as NSString).pathExtension.lowercased())
 }
 

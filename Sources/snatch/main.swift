@@ -34,6 +34,11 @@ snatch — multi-source recorder
                                               (re)run transcript + summary: take N, takes without a transcript,
                                               or every take in the project
   snatch segments N [--redo] [--provider ID]   attempts, flubs and chatter found in take N (re-detect with --redo)
+  snatch activity N|FOLDER [--from T] [--to T] [--movie NAME] [--transcript]
+                                              windows, clicks and scrolling on the recorded screen, in pixels of the movie
+                                              (T: seconds or 1:30; --transcript: with what was said)
+  snatch skill [install [SKILLS_DIR]]          instructions for agents that edit takes: print them, or install them
+                                              (default: ~/.claude/skills)
   snatch import [--matched | NAME…] [--all]    camera cards (Insta360…): list clips (the newest 12, or --all), copy
                                               the ones that match takes, or named clips (the card is only read)
   snatch preview screen|camera|NAME [--out F]  JPEG of what a source sees now (default: preview-HHMMSS.jpg)
@@ -46,6 +51,8 @@ snatch — multi-source recorder
   snatch config summary PROVIDER|auto          which service writes summaries
   snatch config model PROVIDER MODEL|default [--summary]   override a provider's model
   snatch config language CODE|auto|default     language spoken in takes (auto: the provider detects it; default: this Mac's)
+  snatch config activity on|no-titles|off      save windows, clicks and pointer with each take (no-titles: not the windows'
+                                              titles); for one take: record --no-activity
   snatch config custom-url URL|none            base URL of an OpenAI-compatible server (…/v1)
   snatch mcp [--standalone]                    MCP server on stdio (for Claude Code and other agents). Relays to the
                                               app when it is running; --standalone always runs its own recorder.
@@ -172,10 +179,11 @@ case "scene":
     if flag("--json") { printJSON(p.scene) } else { print("● \(p.name)"); print(describe(p.scene)) }
 
 case "record":
-    allow("record", flags: ["--status-json", "--json", "--no-post", "--force"], options: ["--seconds", "--out", "--project"], scene: true)
+    allow("record", flags: ["--status-json", "--json", "--no-post", "--force", "--no-activity"], options: ["--seconds", "--out", "--project"], scene: true)
     let seconds = secondsOption()
     let statusJSON = flag("--status-json")
     let json = flag("--json")
+    let noActivity = flag("--no-activity")
     machineOutput = json || statusJSON
     // Before any device opens: a Ctrl-C or kill during the start then stops the take instead of abandoning it.
     StopSignals.install()
@@ -191,8 +199,9 @@ case "record":
         var scene = Scene()
         applySceneOptions(&scene)
         guard !scene.isEmpty else { fail("choose at least one source") }
-        let cfg: TakeConfig
+        var cfg: TakeConfig
         do { cfg = try scene.makeConfig(folder: dir, strict: true).0 } catch { fail("\(error)") }
+        if noActivity { cfg.activity = .off }
         say(describe(scene))
         if replacing != nil {
             // Replaced means replaced: a SCREEN 2.mov the new scene doesn't write would otherwise sit beside the new
@@ -220,7 +229,7 @@ case "record":
         let overridden = applySceneOptions(&scene)
         let controller = SnatchController(library: lib)
         let started: SnatchController.Started
-        do { started = try await controller.start(projectName: project.name, scene: overridden ? scene : nil) } catch { fail("\(error)") }
+        do { started = try await controller.start(projectName: project.name, scene: overridden ? scene : nil, activity: noActivity ? .off : nil) } catch { fail("\(error)") }
         say(describe(scene))
         for r in started.sources where r.tier != .exact || r.ambiguous {
             say("  ↳ \(r.role): stored \"\(r.stored)\" matched \"\(r.found ?? "?")\" by \(r.tier?.rawValue ?? "?")\(r.ambiguous ? " (AMBIGUOUS — more than one candidate)" : "")")
@@ -342,6 +351,31 @@ case "segments":
                      Int(s.end) / 60, s.end.truncatingRemainder(dividingBy: 60), s.kind.rawValue, s.label))
     }
 
+case "activity":
+    allow("activity", flags: ["--transcript"], options: ["--project", "--from", "--to", "--movie"], positionals: 1)
+    func time(_ name: String) -> Double? {
+        option(name).map { raw in TakeActivity.seconds(raw) ?? { fail("\(name) needs seconds or a time like 1:30, got \"\(raw)\"") }() }
+    }
+    let from = time("--from"), to = time("--to"), movie = option("--movie"), said = flag("--transcript")
+    let folder: URL
+    if let a = args.first, Int(a) == nil { folder = URL(fileURLWithPath: a) } else {
+        let lib = openLibrary(), p = projectArg(lib)
+        guard let n = args.first.flatMap(Int.init), let t = attempt({ try lib.take(number: n, project: p.id) }) else { fail("no such take; snatch activity N|FOLDER") }
+        folder = URL(fileURLWithPath: t.folder)
+    }
+    guard let activity = TakeActivity.load(folder) else { fail("no screen activity there: the take has no screen, is from an older version, or it was switched off") }
+    print(attempt { try activity.report(from: from ?? 0, to: to, movie: movie, words: said ? (try? Transcript.load(folder))?.words ?? [] : []) })
+
+case "skill":
+    allow("skill", positionals: 2)
+    switch args.first {
+    case nil: print(AgentSkill.text, terminator: "")
+    case "install"?:
+        let dir = args.count > 1 ? URL(fileURLWithPath: args[1]) : FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/skills")
+        print("installed \(attempt { try AgentSkill.install(in: dir) }.path)")
+    default: fail("snatch skill [install [SKILLS_DIR]]")
+    }
+
 case "import":
     // snatch import                 list clips on mounted camera cards for the current project
     // snatch import --matched       copy every clip that overlaps a take
@@ -412,6 +446,7 @@ case "config":
         print("summary:       \(settings.summary ?? "auto") → \(settings.effectiveSummary)")
         print("language:      \(settings.language ?? "default") → \(settings.languageCode ?? "detected by the provider")")
         if let u = settings.customBaseURL { print("custom URL:    \(u)") }
+        print("activity:      \(lib.activityMode.rawValue)")
         for p in Providers.all {
             let key = !p.needsKey ? "no key needed" : Credentials.keyFromEnvironment(p.id) ? "key from \(p.envKey!)" : Credentials.hasKey(p.id) ? "key saved" : "no key"
             let models = [settings.transcriptionModel(p.id).map { "stt \($0)" }, settings.summaryModel(p.id).map { "summary \($0)" }].compactMap { $0 }
@@ -435,6 +470,10 @@ case "config":
             }
             else { print(Credentials.hasKey(id) ? "\(id) key is set" : "no \(id) key set") }
         } catch { fail("\(error)") }
+    case "activity"?:
+        guard args.count == 2, let m = ActivityMode(rawValue: args[1]) else { fail("snatch config activity on|no-titles|off") }
+        attempt { try lib.setActivityMode(m) }
+        print("activity: \(m.rawValue)")
     case "transcription"?, "summary"?:
         guard args.count >= 2 else { fail("snatch config \(args[0]) PROVIDER|auto") }
         let v = args[1] == "auto" ? nil : known(args[1])

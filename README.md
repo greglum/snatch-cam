@@ -9,12 +9,13 @@ A multi-source video recorder for macOS, for people who make videos and can't af
 - Record any number of displays, windows, areas of a screen, cameras, microphones and system audio at once. Each source goes to its own file, all on one clock, with a shared timecode.
 - Files are playable at every moment, even after a crash or power cut.
 - Projects and takes, with ratings, transcripts, titles and search by what was said.
+- Saves what was on the screen with each take: focused window, clicks, scrolling and pointer, for an editor or an agent to crop and zoom by.
 - Scriptable: the `snatch` CLI and an MCP server for agents.
 - Built for editing in DaVinci Resolve.
 
-**[Download it](https://snatch.camera/)**: it updates itself after that. Requires macOS 26 or later, on Apple silicon or Intel.
+**[Download it](https://snatch.camera/)**: it updates itself after that. Requires macOS 26 or later, on Apple silicon or Intel. Releases are signed and notarized by Apple; [what changed](CHANGELOG.md) in each.
 
-**[Read the docs](https://snatch.camera/docs/)** (or [`docs/`](docs/) here) to learn how to use it: [getting started](https://snatch.camera/docs/getting-started.html), [sources](https://snatch.camera/docs/sources.html), [takes](https://snatch.camera/docs/takes.html), [transcripts](https://snatch.camera/docs/transcripts.html), [importing footage](https://snatch.camera/docs/importing.html), [editing the files](https://snatch.camera/docs/editing.html), [the `snatch` command](https://snatch.camera/docs/cli.html), [agents (MCP)](https://snatch.camera/docs/agents.html) and [troubleshooting](https://snatch.camera/docs/troubleshooting.html).
+**[Read the docs](https://snatch.camera/docs/)** (or [`docs/`](docs/) here) to learn how to use it: [getting started](https://snatch.camera/docs/getting-started.html), [sources](https://snatch.camera/docs/sources.html), [takes](https://snatch.camera/docs/takes.html), [screen activity](https://snatch.camera/docs/activity.html), [transcripts](https://snatch.camera/docs/transcripts.html), [importing footage](https://snatch.camera/docs/importing.html), [editing the files](https://snatch.camera/docs/editing.html), [the `snatch` command](https://snatch.camera/docs/cli.html), [agents (MCP)](https://snatch.camera/docs/agents.html) and [troubleshooting](https://snatch.camera/docs/troubleshooting.html).
 
 The rest of this file is for working on Snatch Cam itself.
 
