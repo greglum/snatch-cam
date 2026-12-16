@@ -2,6 +2,13 @@
 
 Every release, newest first. `scripts/release.sh` takes a version's notes from here: they become the GitHub release, the website's changelog and what the app shows before it updates.
 
+## 0.3.3 — 2026-12-15
+
+- **Fixed: screen recordings looked washed out.** Greys came out lighter than they were on the screen. They now match it.
+- **Fixed: strong colors in screen recordings were off.** Red leaned towards orange and green was dull.
+
+If you corrected for this in your editor, leave that out for new recordings. To fix the washed-out look in an older one, set its input gamma to Rec. 709, gamma 2.4.
+
 ## 0.3.2 — 2026-12-15
 
 - **Fixed: the app could freeze for a few seconds at launch** while a connected drive woke up.
