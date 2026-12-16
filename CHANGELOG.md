@@ -2,6 +2,18 @@
 
 Every release, newest first. `scripts/release.sh` takes a version's notes from here: they become the GitHub release, the website's changelog and what the app shows before it updates.
 
+## 0.3.8 — 2026-12-16
+
+- **New: windows with transparent corners.** Click ⋯ next to a window and set **Corners** to **Transparent** to lay it over something else in your editor. The movie is then HEVC with alpha, in 8-bit. Not every editor reads that; DaVinci Resolve does.
+- **New: cover the sharing icon.** macOS draws an icon over the red, yellow and green buttons of a window that is recorded. Set **Icon** to **Cover** in the same place and the buttons are painted back while recording.
+- **New: hide Snatch Cam from its own recordings** of displays and areas, with a switch in Settings › Recording.
+- **New: a manual.** Help › Snatch Cam Help (⌘?) opens it, at snatch.camera/docs.
+- **Fixed: a window that was opened again could be mistaken for another** with the same app and title. Snatch Cam no longer guesses between them. Thanks to @greglum.
+- **Fixed: importing could delete the original clip** if it was in a temporary folder. Thanks to @greglum.
+- **Fixed: `--window none` could pick a window** with "none" in its title. Thanks to @greglum.
+- **Fixed: `snatch record --out` saved screen activity even when it was turned off** or set to leave out titles.
+- When a mic drops out, the take now says how much sound was really lost. Longer gaps were left out of it.
+
 ## 0.3.7 — 2026-12-16
 
 - **New: each take of a screen also saves what was happening on it.** Which window was focused and where, what else was visible, clicks, drags, scrolling and the pointer, timed to the video. An editor, or an agent editing for you, can crop, zoom and cut from that. It never records what you type.
