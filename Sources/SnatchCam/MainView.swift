@@ -663,7 +663,7 @@ struct Footer: View {
         } else if model.permissionsMissing {
             stat("lock.shield", "Not allowed", tip: "\(model.missingPermissions.map(\.title).joined(separator: ", ")) not allowed: open Permissions (shield icon or File › Permissions…)", color: Theme.amber)
         } else if !model.monitoringOn, !model.scene.isEmpty {
-            stat("eye.slash", "Monitoring off", tip: "Cameras, mics and screens are closed. Record opens them (a take starts a few seconds later than with monitoring on) and closes them again afterwards.")
+            stat("eye.slash", "Monitoring off", tip: "Cameras, mics and screens are closed. Record opens them (the take starts a moment later than with monitoring on) and closes them again afterwards.")
         } else if let err = model.monitorError {
             stat("exclamationmark.triangle", "Not monitoring", tip: "Previews and meters are off; Record will try to open the devices itself.\n\(err)", color: Theme.amber)
         } else if model.scene.isEmpty {

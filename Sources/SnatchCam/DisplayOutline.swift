@@ -19,6 +19,7 @@ final class DisplayOutline {
         p.isReleasedWhenClosed = false
         p.isOpaque = false; p.backgroundColor = .clear; p.hasShadow = false
         p.hidesOnDeactivate = false
+        p.animationBehavior = .none   // gone at once when hidden, not faded: a take may be about to start
         // It is only a picture: clicks go to what is under it, and VoiceOver and window lists skip it.
         p.ignoresMouseEvents = true
         p.setAccessibilityElement(false)
