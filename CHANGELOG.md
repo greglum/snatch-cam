@@ -12,3 +12,4 @@ The first release you can download. It updates itself from here on.
 - **The Dock icon gets a red dot while recording**, and the idle menu bar icon no longer looks like a record light.
 - **Usage statistics, with a switch.** Snatch Cam counts opens, takes and the features used, under a random ID: never names, recordings or transcripts. The first launch says so, with a switch, before any are sent; Settings › Privacy has it too. [What is sent](https://snatch.camera/privacy.html).
 - **Runs on Intel Macs too**, with screen capture falling back to 8-bit where 10-bit isn't available.
+- **Fixed: a rare crash while syncing a camera card.** Reading a clip's sound could, once in a while, quit the app.

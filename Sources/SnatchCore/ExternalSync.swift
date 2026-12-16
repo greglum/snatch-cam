@@ -16,7 +16,7 @@ public enum ExternalSync {
     /// there starved everything else (on a 3-core CI runner the whole test suite stopped). `body` runs on that queue
     /// while the caller is suspended, one buffer at a time.
     static func readMono(_ url: URL, rate: Double, start: Double = 0, duration: Double? = nil,
-                         _ body: (UnsafeBufferPointer<Float>) throws -> Void) async throws {
+                         _ body: @escaping (UnsafeBufferPointer<Float>) throws -> Void) async throws {
         let asset = AVURLAsset(url: url)
         guard let track = try await asset.loadTracks(withMediaType: .audio).first else { throw SnatchError.notFound("no audio in \(url.lastPathComponent)") }
         let reader = try AVAssetReader(asset: asset)
@@ -31,30 +31,30 @@ public enum ExternalSync {
         }
         guard reader.startReading() else { throw reader.error ?? SnatchError.writer("can't read \(url.lastPathComponent)") }
         let cancelled = Locked(false)
-        try await withoutActuallyEscaping(body) { body in
-            // Only touched on readQueue, while this function waits for it.
-            nonisolated(unsafe) let (reader, out, body) = (reader, out, body)
-            try await withTaskCancellationHandler {
-                try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
-                    readQueue.async {
-                        done.resume(with: Result {
-                            defer { if reader.status == .reading { reader.cancelReading() } }
-                            var chunk: [Float] = []
-                            while let sb = out.copyNextSampleBuffer() {
-                                if cancelled.value { throw CancellationError() }
-                                guard let block = CMSampleBufferGetDataBuffer(sb) else { continue }
-                                let n = CMBlockBufferGetDataLength(block) / 4
-                                if chunk.count != n { chunk = [Float](repeating: 0, count: n) }
-                                chunk.withUnsafeMutableBytes { _ = CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: n * 4, destination: $0.baseAddress!) }
-                                try chunk.withUnsafeBufferPointer(body)
-                            }
+        // Only touched on readQueue, while this function waits for it. `body` is @escaping: the queue's block may hold it for
+        // a moment after this function has its answer, which `withoutActuallyEscaping` takes for a leak and traps on.
+        nonisolated(unsafe) let held = (reader: reader, out: out, body: body)
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
+                readQueue.async {
+                    let (reader, out, body) = held
+                    done.resume(with: Result {
+                        defer { if reader.status == .reading { reader.cancelReading() } }
+                        var chunk: [Float] = []
+                        while let sb = out.copyNextSampleBuffer() {
                             if cancelled.value { throw CancellationError() }
-                            if reader.status == .failed { throw reader.error ?? SnatchError.writer("reading \(url.lastPathComponent) failed part way") }
-                        })
-                    }
+                            guard let block = CMSampleBufferGetDataBuffer(sb) else { continue }
+                            let n = CMBlockBufferGetDataLength(block) / 4
+                            if chunk.count != n { chunk = [Float](repeating: 0, count: n) }
+                            chunk.withUnsafeMutableBytes { _ = CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: n * 4, destination: $0.baseAddress!) }
+                            try chunk.withUnsafeBufferPointer(body)
+                        }
+                        if cancelled.value { throw CancellationError() }
+                        if reader.status == .failed { throw reader.error ?? SnatchError.writer("reading \(url.lastPathComponent) failed part way") }
+                    })
                 }
-            } onCancel: { cancelled.mutate { $0 = true } }
-        }
+            }
+        } onCancel: { cancelled.mutate { $0 = true } }
     }
 
     /// Where `readMono` blocks on CoreMedia: a thread per reader, outside the Swift concurrency pool.

@@ -1904,6 +1904,23 @@ struct LanguageSpy: TranscriptionProvider {
     #expect(CMTimeCodeFormatDescriptionGetFrameDuration(desc) == frame)
 }
 
+/// The reader's queue could still hold the caller's closure for a moment after handing back the result; that trapped,
+/// about once in thousands of reads, and took the app down during an import.
+@Test func readingAudioManyTimesNeverTraps() async throws {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("read-\(UUID().uuidString).wav")
+    defer { try? FileManager.default.removeItem(at: url) }
+    do {
+        let format = AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1)!
+        let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4_800)!
+        buffer.frameLength = 4_800
+        try AVAudioFile(forWriting: url, settings: format.settings).write(from: buffer)
+    }
+    try await withThrowingTaskGroup(of: Int.self) { group in
+        for _ in 0..<8 { group.addTask { var n = 0; for _ in 0..<150 { n += try await ExternalSync.monoSamples(url, rate: 8_000).count }; return n } }
+        for try await n in group { #expect(n == 150 * 800) }
+    }
+}
+
 @Test func syncFallsBackToTheClockWhenTheSoundDoesNotMatch() async throws {
     var rng = SeededRNG(seed: 11)
     let rate = 8_000
