@@ -2,6 +2,16 @@
 
 Every release, newest first. `scripts/release.sh` takes a version's notes from here: they become the GitHub release, the website's changelog and what the app shows before it updates.
 
+## 0.3.12 — 2026-12-16
+
+Five more fixes by @greglum:
+
+- **Fixed: the sharing icon could show beside the painted buttons** for the rest of a take, when the window's buttons moved a few points while it was being covered.
+- **Fixed: searching for "title" found every take that has one.** It now finds the takes where you said it, or whose title has the word.
+- When the title service answers with nothing, the take says so and offers Retry.
+- Importing a clip again as another kind of shot also drops the old copy's note about its clock.
+- Screen activity no longer gives a drag an end point in a window's movie when it ended over another window.
+
 ## 0.3.11 — 2026-12-16
 
 - **Takes are easier to tell apart.** Each has a picture from its movie, its length and more of its title, and the open one is outlined. The list and the transcript now have headings.
