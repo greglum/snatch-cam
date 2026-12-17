@@ -422,7 +422,8 @@ public final class MCPServer: @unchecked Sendable {
             let done = try library.transcriptProviders(project: p.id)
             let all = (a["which"] as? String) == "all"
             let takes = try library.takes(project: p.id).filter {
-                !PipelineStatus.running.contains($0.pipeline ?? "") && (all || (done[$0.id] == nil && $0.pipeline != PipelineStatus.noSpeech))
+                !PipelineStatus.running.contains($0.pipeline ?? "") && !library.isBeingRecorded(URL(fileURLWithPath: $0.folder))
+                    && (all || (done[$0.id] == nil && $0.pipeline != PipelineStatus.noSpeech))
             }
             for t in takes { controller.processInBackground(folder: t.folder, provider: a["provider"] as? String) }
             struct Out: Encodable { var queued: [Int] }
