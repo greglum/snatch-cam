@@ -2,6 +2,13 @@
 
 Every release, newest first. `scripts/release.sh` takes a version's notes from here: they become the GitHub release, the website's changelog and what the app shows before it updates.
 
+## 0.3.13 — 2026-12-16
+
+- Opened straight from the download, Snatch Cam now offers to move itself to Applications and reopen there. Until it is in Applications it can't be updated, and it didn't say so.
+- The download has a proper window: drag, drop, roll.
+- An agent that asks for several takes to be transcribed is no longer told that one still being recorded is queued. Thanks to @greglum.
+- A source recorded as H.264 says 8-bit, which is what it is. It said 10-bit. Thanks to @greglum.
+
 ## 0.3.12 — 2026-12-16
 
 Five more fixes by @greglum:

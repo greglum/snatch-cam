@@ -75,7 +75,9 @@ fi
 step "Packing the DMG"
 stage="$(mktemp -d)"; trap 'rm -rf "$stage"' EXIT
 ditto "$app" "$stage/Snatch Cam.app"; ln -s /Applications "$stage/Applications"
-hdiutil create -quiet -volname "Snatch Cam" -srcfolder "$stage" -fs HFS+ -format ULFO -ov "$dmg"
+# How its window looks: scripts/dmg-window.py makes these two, and the volume's name is in them.
+mkdir "$stage/.background"; cp assets/dmg/background.tiff "$stage/.background/"; cp assets/dmg/DS_Store "$stage/.DS_Store"
+hdiutil create -quiet -volname "Install Snatch Cam" -srcfolder "$stage" -fs HFS+ -format ULFO -ov "$dmg"
 if [ -z "$dry" ]; then
   codesign --sign "$SIGN_IDENTITY" --timestamp "$dmg"
   notarize "$dmg"; xcrun stapler staple "$dmg"

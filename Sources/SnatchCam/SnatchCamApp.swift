@@ -94,6 +94,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Task { await Snapshot.run(model: model, to: URL(fileURLWithPath: args[i + 1]), takes: args.contains("--takes"), recordSeconds: rec) }
             return
         }
+        if MoveToApplications.run() { return }
         Task {
             await model?.launch()
             // `--open takes|permissions`: open a sheet at launch (for checking the real window without clicking).
