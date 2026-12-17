@@ -376,7 +376,7 @@ struct RecordedAs {
         stats = size + (screen ? " · \(o.fps)" : "") + " · \(codec)"
         full = size + (screen ? " at \(o.fps) fps" : "") + ", \(codec)"
             + (o.isProRes || o.isProRes4444 ? "" : " at \(o.bitrate / 1_000_000) Mb/s")
-            + (screen ? o.tenBit && !o.keepsTransparency ? ", 10-bit" : ", 8-bit" : "")
+            + (screen ? o.tenBit && !o.keepsTransparency && o.codec != .h264 ? ", 10-bit" : ", 8-bit" : "")
     }
 
     @MainActor var label: some View {
