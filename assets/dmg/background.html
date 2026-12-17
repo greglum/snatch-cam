@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<!-- The picture behind the icons in the download's window. scripts/dmg-window.py turns it into background.tiff. -->
+<meta charset="utf-8">
+<style>
+@font-face { font-family: "Barlow Condensed"; src: url(../../site/fonts/barlow-condensed-500.woff2); font-weight: 500; }
+@font-face { font-family: "Barlow Condensed"; src: url(../../site/fonts/barlow-condensed-700.woff2); font-weight: 700; }
+* { box-sizing: border-box; margin: 0; }
+body { position: relative; width: 660px; height: 460px; overflow: hidden; background: #0e1215 url(../../site/backdrop.webp) 50% 40% / 900px auto; color: #eeeade; font: 500 18px/1 "Barlow Condensed"; text-transform: uppercase; }
+body > * { position: absolute; }
+h1 { left: 0; right: 0; top: 34px; text-align: center; font-size: 62px; line-height: 1; letter-spacing: .01em; color: transparent; background: url(../../site/paint.webp) 0 0 / 700px; -webkit-background-clip: text; background-clip: text; filter: drop-shadow(0 2px 8px rgb(0 0 0 / .6)); }
+.rec { left: 22px; top: 18px; display: flex; align-items: center; gap: 7px; font-weight: 700; letter-spacing: .06em; } .rec i { width: 11px; height: 11px; border-radius: 50%; background: #ff3b30; box-shadow: 0 0 10px #ff3b30; }
+.slate { right: 22px; top: 18px; color: #a9adab; letter-spacing: .06em; }
+/* Three strips of tape make the arrow. */
+.tape { height: 38px; background: 0 0 / 100% 100% no-repeat; filter: drop-shadow(0 4px 5px rgb(0 0 0 / .55)); }
+.tape b { position: absolute; inset: 0; background: inherit; clip-path: polygon(3px 0, 100% 0, calc(100% - 4px) 17%, 100% 31%, calc(100% - 5px) 48%, calc(100% - 1px) 64%, calc(100% - 5px) 82%, calc(100% - 2px) 100%, 0 100%, 4px 80%, 1px 62%, 5px 45%, 1px 28%, 4px 12%); }
+.tape { background-size: 0 0; }
+.a { left: 252px; top: 213px; width: 146px; rotate: -2deg; } .a b { background: url(tape-a.webp) 0 0 / 100% 100%; }
+.b { left: 337px; top: 189px; width: 88px; rotate: 43deg; } .b b { background: url(tape-b.webp) 0 0 / 100% 100%; }
+.c { left: 337px; top: 239px; width: 88px; rotate: -46deg; } .c b { background: url(tape-c.webp) 0 0 / 100% 100%; }
+/* A viewfinder around Applications. */
+.finder { left: 412px; top: 138px; width: 188px; height: 202px; }
+.finder i { position: absolute; width: 26px; height: 26px; border: solid #f8bd06; border-width: 4px 0 0 4px; } .finder i:nth-child(2) { right: 0; rotate: 90deg; } .finder i:nth-child(3) { right: 0; bottom: 0; rotate: 180deg; } .finder i:nth-child(4) { bottom: 0; rotate: 270deg; }
+/* Finder writes the names in black or in white, depending on the Mac's appearance: both can be read on this red. */
+.name { width: 112px; height: 24px; top: 303px; border-radius: 4px; background: #df3a30; box-shadow: 0 2px 6px rgb(0 0 0 / .5); } .name.app { left: 98px; } .name.folder { left: 450px; }
+.then { left: 0; right: 0; top: 372px; text-align: center; font-size: 21px; color: #cfd1cb; letter-spacing: .02em; } .then b { color: #f8bd06; font-weight: 700; }
+.stripes { left: 0; right: 0; bottom: 0; height: 52px; background: repeating-linear-gradient(-45deg, #0e1215 0 10px, #f8bd06 10px 20px); }
+</style>
+<h1>Drag. Drop. Roll.</h1>
+<div class="rec"><i></i>Rec</div><div class="slate">Take 001</div>
+<div class="tape a"><b></b></div><div class="tape b"><b></b></div><div class="tape c"><b></b></div>
+<div class="finder"><i></i><i></i><i></i><i></i></div>
+<div class="name app"></div><div class="name folder"></div>
+<p class="then">Then open it <b>from Applications</b> and hit record</p>
+<div class="stripes"></div>

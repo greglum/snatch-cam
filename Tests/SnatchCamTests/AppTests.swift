@@ -129,3 +129,31 @@ import Testing
     #expect(apps.map(\.name) == ["Mail", "Safari"] && apps[1].windows.map(\.id) == ["1", "3"])
     #expect(AddPart.title(w("1", "Safari — A — B")) == "A — B" && AddPart.title(w("2", "Mail")) == nil)
 }
+
+@Test func onlyACopyThatCantBeUpdatedOffersToMove() {
+    #expect(MoveToApplications.offer(readOnly: false, build: "230", installed: nil) == nil)
+    #expect(MoveToApplications.offer(readOnly: true, build: "230", installed: nil) == .move)
+    #expect(MoveToApplications.offer(readOnly: true, build: "230", installed: ("0.3.1", "99")) == .replace(version: "0.3.1"))
+    #expect(MoveToApplications.offer(readOnly: true, build: "230", installed: ("0.3.12", "230")) == .open)
+    #expect(MoveToApplications.offer(readOnly: true, build: "230", installed: ("0.4.0", "300")) == .open)
+}
+
+@Test func anAppIsInstalledWholeOrNotAtAll() throws {
+    let fm = FileManager.default, dir = fm.temporaryDirectory.appendingPathComponent("move-\(UUID())")
+    defer { try? fm.removeItem(at: dir) }
+    let app = dir.appendingPathComponent("image/Snatch Cam.app"), apps = dir.appendingPathComponent("Applications"), there = apps.appendingPathComponent("Snatch Cam.app")
+    try fm.createDirectory(at: app, withIntermediateDirectories: true); try fm.createDirectory(at: apps, withIntermediateDirectories: true)
+    let file = app.appendingPathComponent("x")
+    try Data("new".utf8).write(to: file)
+    #expect(setxattr(file.path, "com.apple.quarantine", "q", 1, 0, 0) == 0)
+    for _ in 0..<2 {   // into an empty place, then over the one that is there
+        try MoveToApplications.install(app, at: there)
+        #expect(try String(contentsOf: there.appendingPathComponent("x"), encoding: .utf8) == "new")
+        #expect(getxattr(there.appendingPathComponent("x").path, "com.apple.quarantine", nil, 0, 0, 0) == -1)
+        #expect(try fm.contentsOfDirectory(atPath: apps.path) == ["Snatch Cam.app"])
+        try Data("old".utf8).write(to: there.appendingPathComponent("x"))
+    }
+    #expect(throws: (any Error).self) { try MoveToApplications.install(dir.appendingPathComponent("gone.app"), at: there) }
+    #expect(try String(contentsOf: there.appendingPathComponent("x"), encoding: .utf8) == "old")
+    #expect(try fm.contentsOfDirectory(atPath: apps.path) == ["Snatch Cam.app"])
+}

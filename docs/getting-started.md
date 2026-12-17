@@ -10,6 +10,8 @@ You need a Mac with macOS 26 or later. Apple silicon and Intel both work.
 1. Drag Snatch Cam onto Applications.
 1. Open Snatch Cam from Applications.
 
+If you open it straight from the download's window, it offers to move itself to Applications. It can't be updated until it is there.
+
 You only download it once. It checks for a new version once a day and asks before installing it. It never updates during a take.
 
 ## 2. Allow it to record
