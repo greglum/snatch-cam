@@ -62,7 +62,7 @@ final class SharingIconCover {
             fine = Template(pixelsPerPoint: s, step: 1)
             coarse = Template(pixelsPerPoint: s, step: max(1, Int(s.rounded())))
         }
-        guard let place = stillThere(frame) ?? find(frame, origin: origin) else { last = nil; return false }
+        guard let place = stillThere(frame) ?? find(frame, origin: origin) ?? underThePointer(frame) else { last = nil; return false }
         paint(frame, place)
         return true
     }
@@ -71,8 +71,15 @@ final class SharingIconCover {
 
     private func stillThere(_ f: Frame) -> Place? {
         guard let last else { return nil }
-        if score(f, drawing.x, drawing.y, fine) >= accepted { remember(f, last); return last }
-        // The pointer covers a part of it; the rest is as it was.
+        guard score(f, drawing.x, drawing.y, fine) >= accepted else { return nil }
+        remember(f, last)
+        return last
+    }
+
+    /// The pointer covers a part of it; the rest is as it was. Asked after looking for it anew: most of what is seen
+    /// is the plain pill, which still matches when the icon has moved a little.
+    private func underThePointer(_ f: Frame) -> Place? {
+        guard let last else { return nil }
         let now = samples(f, last)
         let same = zip(now, seen).filter { d in let e = abs(d.0 - d.1); return max(e.x, e.y, e.z) < 0.05 }.count
         return same * 2 >= seen.count && !seen.isEmpty ? last : nil

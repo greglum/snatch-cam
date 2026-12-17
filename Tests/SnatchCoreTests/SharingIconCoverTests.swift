@@ -123,3 +123,17 @@ private func close(_ a: [Int], _ b: [Int]) -> Bool { zip(a, b).allSatisfy { abs(
     let red = (0..<w).filter { let c = all[32 * w + $0]; return c[0] > 200 && c[1] < 130 && c[2] < 130 }
     #expect(red.first == 18 && red.last == 45)   // 14 points wide around 16
 }
+
+@Test func theIconIsFollowedWhenItMovesALittle() {
+    let grey = ([63, 63, 63], [32, 32, 32])
+    for (from, to, pitch) in [(Corner(), Corner(icon: (47, 16)), 23),
+                              (Corner(icon: (37, 14), style: .small, pill: grey.0, drawing: grey.1),
+                               Corner(icon: (37, 20), style: .small, pill: grey.0, drawing: grey.1), 20)] {
+        let cover = SharingIconCover()
+        #expect(cover.cover(from.draw(), pixelsPerPoint: 2))
+        // Most of what was seen at the old place is the plain pill, and still is: it is not the pointer on it.
+        let moved = to.draw(), (x, y) = to.icon!
+        #expect(cover.cover(moved, pixelsPerPoint: 2))
+        #expect(close(at(moved, x - pitch, y, 2), [244, 88, 78]) && close(at(moved, x, y, 2), [253, 190, 20]), "\(to)")
+    }
+}
