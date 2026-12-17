@@ -132,6 +132,8 @@ public final class Library: @unchecked Sendable {
             """)
         }),
         (4, { db in try db.exec("ALTER TABLE takes ADD COLUMN title_error TEXT") }),
+        // Earlier builds indexed the "## Title" line of summary.md, so searching for "title" found every titled take.
+        (5, { db in try db.exec("UPDATE transcripts_fts SET summary = replace(summary, '## Title' || char(10), '')") }),
     ]
 
     /// Brings the schema up to date. A step that fails (or a process that dies part-way) leaves the database exactly
@@ -531,7 +533,7 @@ public final class Library: @unchecked Sendable {
                   summary = excluded.summary, updated = excluded.updated
                 """, [id, t.provider, t.language, t.text, summary, Date()])
             try db.run("DELETE FROM transcripts_fts WHERE take_id = ?", [id])
-            try db.run("INSERT INTO transcripts_fts (text, summary, take_id) VALUES (?, ?, ?)", [t.text, summary ?? "", id])
+            try db.run("INSERT INTO transcripts_fts (text, summary, take_id) VALUES (?, ?, ?)", [t.text, summary?.replacingOccurrences(of: "## Title\n", with: "") ?? "", id])
         }
     }
 
