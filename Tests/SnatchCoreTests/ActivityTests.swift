@@ -111,6 +111,22 @@ private func win(_ id: UInt32, _ app: String, _ x: Double, _ y: Double, _ w: Dou
     #expect(e.count == 1 && e[0].type == .scroll && abs((e[0].until ?? 0) - 6.5) < 0.01)
 }
 
+@Test func aDragThatEndsOverAnotherWindowHasNoEndInTheMovieOfTheFirst() {
+    let own = ActivityMovie(name: "CODE", kind: .window, width: 1000, height: 1000, id: 1)
+    var a = ActivityTracker(movies: [screen, own], titles: true)
+    let f = frame(screen, desk).merging(frame(own, CGRect(x: 0, y: 0, width: 500, height: 500))) { a, _ in a }
+    a.scan([win(2, "Slack", 400, 0, 600, 500), win(1, "Code", 0, 0, 500, 500)], frames: f, at: 0)   // Slack in front, over Code's right edge
+    _ = a.takeEvents()
+    func p(_ x: Double, _ y: Double, down: Bool = false, _ l: UInt32) -> ActivityTracker.Pointer {
+        .init(at: CGPoint(x: x, y: y), left: down, right: false, leftDowns: l, rightDowns: 0, scrolls: 0)
+    }
+    a.pointer(p(100, 100, 100), at: 0)
+    a.pointer(p(100, 100, down: true, 101), at: 1); a.pointer(p(450, 100, 101), at: 1.5)   // ends on Slack, inside Code's bounds
+    let e = a.takeEvents()
+    #expect(e.count == 1 && e[0].type == .drag && e[0].at?["CODE"] == [200, 200])
+    #expect(e[0].to?["SCREEN"] == [900, 200] && e[0].to?["CODE"] == nil)   // Slack covers that spot in CODE.mov
+}
+
 @Test func activityIsReadBackAsShortLines() throws {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent("activity-\(UUID())")
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

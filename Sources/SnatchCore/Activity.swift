@@ -282,7 +282,7 @@ struct ActivityTracker {
         if dragged {
             e.until = t
             // The end may be outside the picture, or over another window; then only the start is known.
-            e.to = Dictionary(uniqueKeysWithValues: movies.compactMap { m in frames[m.name]?.point(p).map { (m.name, $0) } })
+            e.to = place(p).at
         }
         events.append(e)
     }
