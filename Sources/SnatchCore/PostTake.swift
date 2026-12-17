@@ -172,7 +172,9 @@ public final class PostTakePipeline: @unchecked Sendable {
                 let project = (try? library.project(id: take.projectID))?.name ?? ""
                 let context = String(format: "Project: %@. Take %03d, %.0f seconds.", project, take.number, take.durationSeconds ?? 0)
                 do {
-                    summary = SummaryPrompt.markdown(fromReply: try await s.summarize(transcript, context: context))
+                    let md = SummaryPrompt.markdown(fromReply: try await s.summarize(transcript, context: context))
+                    guard SummaryText.title(md) != nil else { throw SnatchError.writer("no title in response") }
+                    summary = md
                     try Task.checkCancellation()
                     try summary!.write(to: folder.appendingPathComponent("summary.md"), atomically: true, encoding: .utf8)
                     out.summaryProvider = s.name
