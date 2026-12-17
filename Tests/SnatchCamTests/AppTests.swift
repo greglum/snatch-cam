@@ -39,6 +39,7 @@ import Testing
     let display = output(.display, "5120×2880 @ 60 Hz · main") { $0.maxLongEdge = 2560 }
     #expect(display?.size == "2560×1440" && display?.rate == "30 fps" && display?.stats == "2560×1440 · 30 · HEVC")
     #expect(display?.full == "2560×1440 at 30 fps, HEVC at 60 Mb/s, 10-bit")
+    #expect(output(.display, "2560×1440 @ 60 Hz") { $0.codec = .h264 }?.full == "2560×1440 at 30 fps, H.264 at 60 Mb/s, 8-bit")  // H.264 is High profile
     #expect(output(.display, "5120×2880 @ 60 Hz") { $0.maxLongEdge = nil; $0.fps = 60 }?.stats == "5120×2880 · 60 · HEVC")
     #expect(output(.display, "1920×1080 @ 60 Hz")?.size == "1920×1080")                   // never scaled up
     #expect(output(.display, "5120×2880 @ 60 Hz") { $0.size = [1280, 720] }?.size == "1280×720")
