@@ -243,7 +243,8 @@ public enum ExternalMedia {
                 m.files.removeAll { $0.external != nil && ($0.name == rel || $0.name == replaced) }
                 m.files.append(f)
                 var report = m.report ?? TakeReport()
-                report.problems.removeAll { $0.hasPrefix(rel + ": ") && $0.contains("drifts") }
+                // Also the note about the copy it replaces: that file is gone.
+                report.problems.removeAll { p in p.contains("drifts") && [rel, replaced].contains { $0.map { p.hasPrefix($0 + ": ") } == true } }
                 if let driftNote { report.problems.append(driftNote) }
                 m.report = report
             }
