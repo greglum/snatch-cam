@@ -517,7 +517,10 @@ final class AppModel {
 
     /// Asks for a folder (for new projects). Not with `runModal`: that holds the main queue, where ⌥⌘R and Stop run.
     static func chooseFolder(prompt: String, from start: URL?, done: @escaping @MainActor (URL) -> Void) {
+        // Making the panel waits for macOS to start its file chooser, seconds the first time: not a frozen app.
+        Telemetry.modalOpened()
         let p = NSOpenPanel()
+        Telemetry.modalClosed()
         p.canChooseDirectories = true; p.canChooseFiles = false; p.canCreateDirectories = true
         p.allowsMultipleSelection = false; p.prompt = prompt
         p.directoryURL = start
