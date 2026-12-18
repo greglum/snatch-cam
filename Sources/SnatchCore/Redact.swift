@@ -143,11 +143,12 @@ public enum TelemetryConfig {
                         spotlightURL: spotlight ?? localSpotlight)
     }
 
-    /// Problems of a take worth a report. A mic that is too loud or hears nothing is for the user to fix, and sharing
-    /// that was stopped from the menu bar was stopped by them: not bugs.
+    /// Problems of a take worth a report. A mic that is too loud or hears nothing is for the user to fix, sharing that
+    /// was stopped from the menu bar was stopped by them, and a disk that is nearly full is theirs to empty: not bugs.
+    /// (A file that stops being written because the disk did fill up is still reported.)
     public static func isReportable(problem: String) -> Bool {
         !["clipping. Turn the gain down", "hasn't heard anything since the take started",
-         "screen sharing was stopped from the menu bar"].contains { problem.contains($0) }
+         "screen sharing was stopped from the menu bar", "minutes of recording left"].contains { problem.contains($0) }
     }
 
     /// What a take's problem is about, without its time, source, numbers and details in brackets:
