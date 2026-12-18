@@ -2143,6 +2143,9 @@ private func screen(_ id: String, _ name: String, _ detail: String) -> SourceInf
     // Stopped by the user, as SNATCH-CAM-8 had it.
     #expect(!TelemetryConfig.isReportable(problem: "at 0:15: SCREEN: screen sharing was stopped from the menu bar. The picture is frozen from there."))
     #expect(TelemetryConfig.isReportable(problem: "at 0:15: SCREEN: screen capture stopped (failed). The picture is frozen from there."))
+    // A nearly full disk is the user's, as SNATCH-CAM-M had it. Running out is still reported.
+    #expect(!TelemetryConfig.isReportable(problem: "at 0:00: Disk: only 14 minutes of recording left"))
+    #expect(TelemetryConfig.isReportable(problem: "MIC.wav: stopped being written (No space left: 12)"))
 }
 
 @Test func anExternalDriveIsNotFull() {
