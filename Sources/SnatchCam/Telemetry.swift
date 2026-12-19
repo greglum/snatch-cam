@@ -103,6 +103,8 @@ enum Telemetry {
             }
             o.beforeSend = { event in
                 guard enabled else { return nil }
+                if event.exceptions?.contains(where: { $0.mechanism?.type == "AppHang" }) == true,
+                   !TelemetryConfig.isReportable(hangSinceWake: wokeAt.value.map { Date().timeIntervalSince($0) }) { return nil }
                 event.serverName = nil  // the computer's name ("Janes-MacBook-Pro")
                 event.user = nil
                 if let m = event.message { event.message = SentryMessage(formatted: scrub(m.formatted)) }
@@ -156,6 +158,10 @@ enum Telemetry {
         default: return v
         }
     }
+
+    /// The Mac woke: a freeze in the next minute is not reported.
+    static func woke() { wokeAt.mutate { $0 = Date() }; note("woke") }
+    private static let wokeAt = Locked<Date?>(nil)
 
     // A modal alert is waiting for the user, not hanging.
     static func modalOpened() { if SentrySDK.isEnabled { SentrySDK.pauseAppHangTracking() } }
