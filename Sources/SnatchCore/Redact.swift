@@ -151,6 +151,13 @@ public enum TelemetryConfig {
          "screen sharing was stopped from the menu bar", "minutes of recording left"].contains { problem.contains($0) }
     }
 
+    /// A freeze just after the Mac wakes is macOS catching up (the menu bar waiting for the window server, with none
+    /// of the app's code running), not the app. `sinceWake`: seconds since it woke, nil if it has not slept.
+    public static func isReportable(hangSinceWake sinceWake: TimeInterval?) -> Bool {
+        guard let sinceWake else { return true }
+        return sinceWake < 0 || sinceWake > 60
+    }
+
     /// What a take's problem is about, without its time, source, numbers and details in brackets:
     /// "at 0:12: SCREEN: 4 frames dropped" → "# frames dropped". Reports are grouped by it. Grouped by "Take 1 saved
     /// with 1 problem", every problem was one issue, and a new one hid behind one already closed.

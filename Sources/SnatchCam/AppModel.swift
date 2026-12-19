@@ -414,7 +414,7 @@ final class AppModel {
                 guard let self else { return }
                 if let slept = self.sleptAt, let start = self.recordStart { self.recordStart = start.addingTimeInterval(Date().timeIntervalSince(slept)) }
                 self.sleptAt = nil
-                Telemetry.note("woke")
+                Telemetry.woke()
                 if self.recording { self.message = "The Mac slept during this take. Check the sources are still live, or stop and start again." }
                 Task { await self.restartMonitoring(force: true) }
             }

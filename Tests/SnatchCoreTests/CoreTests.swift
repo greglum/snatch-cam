@@ -2146,6 +2146,10 @@ private func screen(_ id: String, _ name: String, _ detail: String) -> SourceInf
     // A nearly full disk is the user's, as SNATCH-CAM-M had it. Running out is still reported.
     #expect(!TelemetryConfig.isReportable(problem: "at 0:00: Disk: only 14 minutes of recording left"))
     #expect(TelemetryConfig.isReportable(problem: "MIC.wav: stopped being written (No space left: 12)"))
+    // A freeze while macOS catches up after waking is not the app's.
+    #expect(TelemetryConfig.isReportable(hangSinceWake: nil))
+    #expect(!TelemetryConfig.isReportable(hangSinceWake: 20))
+    #expect(TelemetryConfig.isReportable(hangSinceWake: 600))
 }
 
 @Test func anExternalDriveIsNotFull() {
